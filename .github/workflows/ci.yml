@@ -1,0 +1,21 @@
+# Made by witty new, and kept the same by witty workflows. What it does is in the reusable workflow
+# it calls: formatting, clippy, tests, witty check --strict and witty test on Linux, macOS and
+# Windows, and on a pull request whether the version was raised.
+name: ci
+on:
+  push:
+    branches: [testing, nightly, alpha]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@sdk/witty-0.10
