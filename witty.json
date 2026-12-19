@@ -32,6 +32,14 @@
     {
       "capability": "library.write",
       "why": "Keeps a library of episodes for the shows followed and a library of stations, with their pictures."
+    },
+    {
+      "capability": "history.write",
+      "why": "Notes when a person plays a station or an episode, so it is their last played."
+    },
+    {
+      "capability": "history.read",
+      "why": "Shows a person when they last played each station, and nobody else's."
     }
   ],
   "processes": {

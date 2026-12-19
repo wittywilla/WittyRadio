@@ -453,6 +453,9 @@ pub struct StationView {
     hls: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     address: Option<String>,
+    /// When the person asking last played it; nobody else's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_played: Option<i64>,
 }
 
 impl App {
@@ -474,9 +477,10 @@ impl App {
     /// The stations this person may see.
     pub async fn station_views(&self, who: &Who, h: &Hosts) -> Vec<StationView> {
         let at = now();
-        self.visible_stations(who, h)
-            .await
-            .into_iter()
+        let seen = self.visible_stations(who, h).await;
+        let ids: Vec<String> = seen.iter().map(|s| s.item.clone()).filter(|i| !i.is_empty()).collect();
+        let played = library::last_played(&h.me, who.id, &ids).await;
+        seen.into_iter()
             .map(|s| {
                 let st = s.status(at);
                 StationView {
@@ -489,6 +493,7 @@ impl App {
                     codec: s.codec,
                     bitrate: s.bitrate,
                     hls: s.hls,
+                    last_played: played.get(&s.item).copied(),
                     address: who.admin.then_some(s.url),
                 }
             })

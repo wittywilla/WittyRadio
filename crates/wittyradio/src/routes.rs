@@ -132,8 +132,8 @@ async fn station_hls(cx: Cx, Path(id): Path<i64>, Query(q): Query<Ticket>, heade
 }
 
 async fn episode_stream(cx: Cx, Path((podcast, hash)): Path<(i64, String)>, headers: HeaderMap) -> Result<Response, Fail> {
-    let (a, _who, h) = gate(&cx).await?;
-    relay::episode_stream(&a, &h, podcast, &hash, range_of(&headers).as_deref()).await
+    let (a, who, h) = gate(&cx).await?;
+    relay::episode_stream(&a, who.id, &h, podcast, &hash, range_of(&headers).as_deref()).await
 }
 
 /// The routes of `api.json`.

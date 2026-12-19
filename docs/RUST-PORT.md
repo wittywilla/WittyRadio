@@ -20,7 +20,8 @@ The Go podcast and radio code of the server is gone from the server. The module 
 - A job has no start delay, so "1 minute after start" and "10 minutes after start" are `atStart` (the jobs run once when the module starts, then on their `every`).
 - `LibraryEntry` has no content rating; the module keeps one in a field, and the server cannot yet use it.
 - A sandboxed module cannot ask for DNS SRV records, so the directory's server list is the one fixed name the Go code falls back to.
-- Favourites and recently played stations (Go's `TestRadioFavouritesAndRecent`) are per-person data the host owns for its items; the module has no call for them yet.
+- Favourites: the SDK has no call to read or set an item's reaction (Go's `PUT /api/items/{id}/reaction`), so a favourite station cannot be shown or set from the module. Last played works: the module records a play with `put_history` (`history.write`) and reads the caller's own with `watchedBy` (`history.read`); `tests::what_a_person_last_played_is_theirs_alone`. `TestRadioFavouritesAndRecent` is therefore half ported.
+- `TestServersComeFromItsOwnDomainOnly` is not ported: a sandboxed module cannot ask for SRV records, so the directory's servers are the one fixed name and no test of the domain applies.
 - The Go podcast search used a company's directory and host; it is not carried over (it is not among the LIB rows).
 
 ## Rows

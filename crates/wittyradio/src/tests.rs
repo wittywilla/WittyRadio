@@ -50,6 +50,7 @@ struct World {
     libraries: Vec<host::Library>,
     items: Vec<host::Item>,
     pictures: BTreeMap<String, usize>,
+    history: Vec<(String, i64)>,
     next: u32,
 }
 
@@ -136,6 +137,10 @@ impl HostApi for Fake {
         self.world().pictures.remove(&id);
         Ok(())
     }
+    async fn put_history(&self, _: String, item: String, b: host::HistoryPut) -> Result<(), Problem> {
+        self.world().history.push((item, b.person));
+        Ok(())
+    }
     async fn list_items(&self, token: String, q: host::ListItemsParams) -> Result<host::ItemPage, Problem> {
         let w = self.world();
         let ids: Option<Vec<&str>> = q.ids.as_deref().map(|s| s.split(',').collect());
@@ -146,6 +151,16 @@ impl HostApi for Fake {
             .filter(|i| ids.as_ref().is_none_or(|ids| ids.contains(&i.id.as_str())))
             .filter(|i| allowed(&token, i))
             .cloned()
+            .map(|mut i| {
+                // Only the person asked about: their own history, and only when it was asked for.
+                if let Some(p) = q.watched_by.as_deref().and_then(|p| p.parse::<i64>().ok()) {
+                    let at = "2026-12-01T10:00:00Z".parse().unwrap();
+                    if w.history.iter().any(|(item, who)| *item == i.id && *who == p) {
+                        i.watched = vec![host::ItemWatched { person: p, done: false, position: Some(0.0), at: Some(at) }];
+                    }
+                }
+                i
+            })
             .collect();
         Ok(host::ItemPage { items, next: None })
     }
@@ -537,34 +552,34 @@ async fn episodes_play_from_the_file_or_through_this_server_with_ranges() {
     let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/feed.xml")).await.unwrap();
     let (one, two) = (crate::store::Episode::hash_of("made-up-1"), crate::store::Episode::hash_of("made-up-2"));
     // Not downloaded: the show's own server, through this one, with Range passed on.
-    let all = relay::episode_stream(&r.app, &r.admin, id, &one, None).await.unwrap();
+    let all = relay::episode_stream(&r.app, 2, &r.admin, id, &one, None).await.unwrap();
     assert_eq!(all.status(), 200);
     assert_eq!(all.headers()[header::CONTENT_TYPE], "audio/mpeg");
     assert!(all.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
     assert_eq!(body(all).await, FILE);
-    let part = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=0-3")).await.unwrap();
+    let part = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=0-3")).await.unwrap();
     assert_eq!(
         (part.status().as_u16(), part.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
         (206, "bytes 0-3/20".to_owned())
     );
     assert_eq!(body(part).await, b"0123");
     // What isn't sound is passed as nothing a browser would open.
-    let page = relay::episode_stream(&r.app, &r.admin, id, &two, None).await.unwrap();
+    let page = relay::episode_stream(&r.app, 2, &r.admin, id, &two, None).await.unwrap();
     assert_eq!(page.headers()[header::CONTENT_TYPE], "application/octet-stream");
     // Downloaded: the file, with the ranges a file has.
     r.app.download(id, &one).await.unwrap();
-    let file = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
+    let file = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
     assert_eq!(
         (file.status().as_u16(), file.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
         (206, "bytes 5-9/20".to_owned())
     );
     assert_eq!(body(file).await, b"56789");
-    let past = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=50-")).await.unwrap();
+    let past = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=50-")).await.unwrap();
     assert_eq!(past.status(), 416);
     // Who may hear it is the server's say: a kid has no explicit episode, and nobody has an unknown one.
-    assert_eq!(code(relay::episode_stream(&r.app, &r.kid, id, &two, None).await), 404);
-    assert_eq!(code(relay::episode_stream(&r.app, &r.admin, id, "nothing", None).await), 404);
-    assert_eq!(code(relay::episode_stream(&r.app, &r.admin, 999, &one, None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.kid, id, &two, None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.admin, id, "nothing", None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.admin, 999, &one, None).await), 404);
 }
 
 #[tokio::test]
@@ -657,6 +672,23 @@ async fn a_station_is_relayed_as_sound_and_never_as_a_page() {
     }
     let busy = relay::station_stream(&r.app, 9, &r.admin, audio_id, None).await.unwrap_err();
     assert_eq!((busy.status, busy.retry_after), (503, Some(30)));
+}
+
+#[tokio::test]
+async fn what_a_person_last_played_is_theirs_alone() {
+    let (st, _) = stations().await;
+    let r = setup(&[st], quick()).await;
+    let lib = radio(&r).await;
+    let (id, _) = station(&r, &lib, "One", &format!("http://{st}/audio")).await;
+    let (other, _) = station(&r, &lib, "Two", &format!("http://{st}/audio")).await;
+    let last = |v: Vec<sources::StationView>, id: i64| serde_json::to_value(&v).unwrap().as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().get("lastPlayed").cloned();
+    assert_eq!(last(r.app.station_views(&person(), &r.admin).await, id), None, "nothing played yet");
+    body(relay::station_stream(&r.app, 2, &r.admin, id, None).await.unwrap()).await;
+    assert!(last(r.app.station_views(&person(), &r.admin).await, id).is_some_and(|t| t.as_i64().unwrap() > 0), "the play wasn't noted");
+    assert_eq!(last(r.app.station_views(&person(), &r.admin).await, other), None, "a station not played");
+    // Another account, and an administrator, see nothing of it.
+    assert_eq!(last(r.app.station_views(&Who { id: 3, admin: false }, &r.admin).await, id), None);
+    assert_eq!(last(r.app.station_views(&admin(), &r.admin).await, id), None);
 }
 
 #[tokio::test]

@@ -378,11 +378,13 @@ pub async fn station_stream(app: &Arc<App>, user: i64, h: &Hosts, id: i64, ticke
         if first {
             app.result(id, None);
             app.store.with(|s| s.apply_facts(id, &facts));
+            crate::library::note_play(&h.module, &st.item, user).await;
         }
         return Ok(r);
     }
     app.result(id, None);
     app.store.with(|s| s.apply_facts(id, &facts));
+    crate::library::note_play(&h.module, &st.item, user).await;
     app.live.begin(id);
     guard.station = Some(id);
     let ct = match opened.content_type.as_str() {
@@ -532,10 +534,14 @@ async fn serve_file(path: &std::path::Path, range: Option<&str>) -> Res<Response
 
 /// An episode: the file when it was downloaded, otherwise the show's own server through this one
 /// (private, works for old http:// feeds on https pages), passing Range so seeking works.
-pub async fn episode_stream(app: &App, h: &Hosts, podcast: i64, hash: &str, range: Option<&str>) -> Res<Response> {
+pub async fn episode_stream(app: &App, user: i64, h: &Hosts, podcast: i64, hash: &str, range: Option<&str>) -> Res<Response> {
     let e: Episode = app.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(|| Fail::new(404, "not found"))?;
     if e.item.is_empty() || h.me.get_item(&e.item, &witty::host::GetItemParams::default()).await.is_err() {
         return Err(Fail::new(404, "not found"));
+    }
+    // A play starts with the first bytes; a seek or a resume is the same play.
+    if range.is_none_or(|r| r.starts_with("bytes=0-")) {
+        crate::library::note_play(&h.module, &e.item, user).await;
     }
     if !e.file.is_empty() {
         let path = app.store.dir().join(&e.file);
