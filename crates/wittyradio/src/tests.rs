@@ -185,6 +185,7 @@ fn quick() -> Tuning {
         pause: Duration::from_millis(1),
         times: Times { open: Duration::from_secs(5), probe: Duration::from_secs(5) },
         keep_free: 0,
+        search: crate::podcast_search::Where::default(),
     }
 }
 
