@@ -193,7 +193,9 @@ impl Live {
         m.update(format!("{id}\n{abs}").as_bytes());
         nonce.copy_from_slice(&m.finalize().into_bytes()[..12]);
         let aead = Aes256Gcm::new(GenericArray::from_slice(key));
-        let sealed = aead.encrypt(GenericArray::from_slice(&nonce), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() }).unwrap_or_default();
+        let sealed = aead
+            .encrypt(GenericArray::from_slice(&nonce), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() })
+            .unwrap_or_default();
         let mut out = nonce.to_vec();
         out.extend(sealed);
         BASE64_URL_SAFE_NO_PAD.encode(out)
@@ -264,7 +266,16 @@ pub fn episode_type(ct: &str) -> String {
 /// What a part of an HLS station may be. The whole of it is checked again by whatever plays it; a
 /// web page never gets this far.
 fn segment_type(ct: &str) -> bool {
-    matches!(ct, "" | "application/octet-stream" | "binary/octet-stream" | "video/mp2t" | "video/mp4" | "video/iso.segment" | "application/mp4" | "application/ogg") || ct.starts_with("audio/")
+    matches!(
+        ct,
+        "" | "application/octet-stream"
+            | "binary/octet-stream"
+            | "video/mp2t"
+            | "video/mp4"
+            | "video/iso.segment"
+            | "application/mp4"
+            | "application/ogg"
+    ) || ct.starts_with("audio/")
 }
 
 type OnTitle = Box<dyn Fn(&str) + Send>;
@@ -324,7 +335,8 @@ pub async fn visible_station(app: &App, h: &Hosts, id: i64) -> Res<Station> {
 }
 
 fn serve_playlist(app: &App, user: i64, id: i64, body: &[u8], base: &url::Url, ticket: Option<&str>) -> Res<(Response, bool)> {
-    let suffix = ticket.map(|t| format!("&ticket={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>())).unwrap_or_default();
+    let suffix =
+        ticket.map(|t| format!("&ticket={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>())).unwrap_or_default();
     let (out, title) = match hls::rewrite(body, base, &|abs| format!("hls?u={}{suffix}", app.live.seal(id, abs))) {
         Ok(v) => v,
         Err(e) => {
@@ -345,7 +357,10 @@ fn serve_playlist(app: &App, user: i64, id: i64, body: &[u8], base: &url::Url, t
 pub async fn station_stream(app: &Arc<App>, user: i64, h: &Hosts, id: i64, ticket: Option<&str>) -> Res<Response> {
     let st = visible_station(app, h, id).await?;
     if !app.live.take_stream(user) {
-        return Err(Fail { retry_after: Some(30), ..Fail::new(503, "too many stations are playing right now. Close one, or try again in a moment") });
+        return Err(Fail {
+            retry_after: Some(30),
+            ..Fail::new(503, "too many stations are playing right now. Close one, or try again in a moment")
+        });
     }
     let mut guard = Listening { app: app.clone(), user, station: None };
     let mut opened = match stream::open(&app.client, &st.url, &app.tuning.times).await {
@@ -391,9 +406,18 @@ pub async fn station_now(app: &App, h: &Hosts, id: i64) -> Res<NowPlaying> {
 
 /// A part of an HLS station. Only addresses this module's own playlist gave out for this station
 /// are fetched.
-pub async fn station_part(app: &Arc<App>, user: i64, h: &Hosts, id: i64, sealed: &str, range: Option<&str>, ticket: Option<&str>) -> Res<Response> {
+pub async fn station_part(
+    app: &Arc<App>,
+    user: i64,
+    h: &Hosts,
+    id: i64,
+    sealed: &str,
+    range: Option<&str>,
+    ticket: Option<&str>,
+) -> Res<Response> {
     visible_station(app, h, id).await?;
-    let abs = app.live.unseal(id, sealed).filter(|a| valid_stream_url(a)).ok_or_else(|| Fail::new(403, "that isn't part of this station"))?;
+    let abs =
+        app.live.unseal(id, sealed).filter(|a| valid_stream_url(a)).ok_or_else(|| Fail::new(403, "that isn't part of this station"))?;
     let mut headers = vec![("User-Agent", stream::USER_AGENT)];
     if let Some(r) = range {
         headers.push(("Range", r)); // HLS can address part of a file
@@ -534,8 +558,11 @@ pub async fn episode_stream(app: &App, h: &Hosts, podcast: i64, hash: &str, rang
         return Err(Fail::new(502, format!("the podcast server answered {}", up.status)));
     }
     let status = up.status;
-    let pass: Vec<(&'static str, String)> =
-        ["content-length", "content-range", "accept-ranges", "last-modified", "etag"].into_iter().map(|n| (n, up.header(n).to_owned())).filter(|(_, v)| !v.is_empty()).collect();
+    let pass: Vec<(&'static str, String)> = ["content-length", "content-range", "accept-ranges", "last-modified", "etag"]
+        .into_iter()
+        .map(|n| (n, up.header(n).to_owned()))
+        .filter(|(_, v)| !v.is_empty())
+        .collect();
     let ct = episode_type(up.header("content-type"));
     let mut r = answer(status, &ct, pump(up, None, usize::MAX, None));
     for (n, v) in pass {

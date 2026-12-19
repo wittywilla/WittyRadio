@@ -256,6 +256,11 @@
       ]
     },
     {
+      "op": "wittyradio:library.remove",
+      "label": "Remove the library",
+      "description": "Administrators: removes a library (item) with every show or station in it."
+    },
+    {
       "op": "wittyradio:library.readonly",
       "label": "Read-only",
       "description": "Administrators: says whether a library of shows (item) keeps downloaded episodes (params.readOnly).",

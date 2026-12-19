@@ -427,7 +427,11 @@ impl State {
     /// The stations of the directory that are due to be read again: id and the directory's id.
     pub fn directory_due(&self, at: i64) -> Vec<(i64, String)> {
         let cutoff = at - DIR_REFRESH;
-        self.stations.iter().filter(|s| s.source == SOURCE && !s.source_id.is_empty() && s.dir_checked < cutoff).map(|s| (s.id, s.source_id.clone())).collect()
+        self.stations
+            .iter()
+            .filter(|s| s.source == SOURCE && !s.source_id.is_empty() && s.dir_checked < cutoff)
+            .map(|s| (s.id, s.source_id.clone()))
+            .collect()
     }
 
     /// Which directory stations and addresses a library already has.
@@ -481,7 +485,10 @@ impl Store {
         let mut s = self.lock();
         let r = f(&mut s);
         let tmp = self.dir.join(format!("{FILE}.tmp"));
-        let saved = serde_json::to_vec(&*s).map_err(io::Error::other).and_then(|b| std::fs::write(&tmp, b)).and_then(|()| std::fs::rename(&tmp, self.dir.join(FILE)));
+        let saved = serde_json::to_vec(&*s)
+            .map_err(io::Error::other)
+            .and_then(|b| std::fs::write(&tmp, b))
+            .and_then(|()| std::fs::rename(&tmp, self.dir.join(FILE)));
         if let Err(e) = saved {
             eprintln!("wittyradio: the list can't be kept: {e}");
         }
@@ -500,7 +507,10 @@ impl Store {
     /// Keeps a show's episodes.
     pub fn set_episodes(&self, podcast: i64, episodes: &[Episode]) {
         let (path, tmp) = (self.episodes_file(podcast), self.dir.join(format!("episodes-{podcast}.json.tmp")));
-        let saved = serde_json::to_vec(episodes).map_err(io::Error::other).and_then(|b| std::fs::write(&tmp, b)).and_then(|()| std::fs::rename(&tmp, path));
+        let saved = serde_json::to_vec(episodes)
+            .map_err(io::Error::other)
+            .and_then(|b| std::fs::write(&tmp, b))
+            .and_then(|()| std::fs::rename(&tmp, path));
         if let Err(e) = saved {
             eprintln!("wittyradio: a show's episodes can't be kept: {e}");
         }
@@ -565,10 +575,21 @@ mod tests {
     fn facts_fill_gaps_only_and_a_bare_station_takes_the_name_it_gives() {
         let (mut s, id) = state_with_station("https://a.example/s");
         s.radio_result(id, None, 5, 600);
-        let facts = Facts { name: "Ignored".into(), genre: "Rock".into(), description: "About".into(), homepage: "https://a.example/".into(), codec: "MP3".into(), bitrate: 64, hls: false };
+        let facts = Facts {
+            name: "Ignored".into(),
+            genre: "Rock".into(),
+            description: "About".into(),
+            homepage: "https://a.example/".into(),
+            codec: "MP3".into(),
+            bitrate: 64,
+            hls: false,
+        };
         s.apply_facts(id, &facts);
         let st = s.station(id).unwrap();
-        assert_eq!((st.title.as_str(), st.genres[0].as_str(), st.overview.as_str(), st.homepage.as_str(), st.bitrate), ("A", "Rock", "About", "https://a.example/", 64));
+        assert_eq!(
+            (st.title.as_str(), st.genres[0].as_str(), st.overview.as_str(), st.homepage.as_str(), st.bitrate),
+            ("A", "Rock", "About", "https://a.example/", 64)
+        );
         s.apply_facts(id, &Facts { genre: "Pop".into(), bitrate: 128, codec: "AAC".into(), ..Facts::default() });
         let st = s.station(id).unwrap();
         assert_eq!((st.genres[0].as_str(), st.bitrate, st.codec.as_str()), ("Rock", 64, "MP3"), "overwrote");
@@ -605,12 +626,25 @@ mod tests {
             assert!(s.add_station("L", "n", bad, "", 1).is_err(), "{bad:?}");
         }
         assert_eq!(s.add_station("L", &"x".repeat(300), "https://a.example/", "", 1), Err(BadInput("that name is too long")));
-        assert_eq!(s.add_station("L", "n", &format!("https://a.example/{}", "x".repeat(2000)), "", 1), Err(BadInput("a station needs a web address (http or https)")));
+        assert_eq!(
+            s.add_station("L", "n", &format!("https://a.example/{}", "x".repeat(2000)), "", 1),
+            Err(BadInput("a station needs a web address (http or https)"))
+        );
         assert!(s.stations.is_empty());
     }
 
     fn dir_station(id: &str, url: &str, logo: &str, working: bool) -> DirStation {
-        DirStation { id: id.into(), name: "Alpha".into(), url: url.into(), logo: logo.into(), tags: vec!["jazz".into()], country: "Netherlands".into(), bitrate: 128, working, ..DirStation::default() }
+        DirStation {
+            id: id.into(),
+            name: "Alpha".into(),
+            url: url.into(),
+            logo: logo.into(),
+            tags: vec!["jazz".into()],
+            country: "Netherlands".into(),
+            bitrate: 128,
+            working,
+            ..DirStation::default()
+        }
     }
 
     #[test]
@@ -619,14 +653,20 @@ mod tests {
         let st = dir_station("11111111-1111-1111-1111-111111111111", "https://cdn.example/a.mp3", "https://example.com/logo.png", true);
         let id = s.save_directory_station("L", &st, 100);
         let m = s.station(id).unwrap();
-        assert_eq!((m.title.as_str(), m.poster.as_str(), m.source.as_str(), m.status(100).status, m.bitrate), ("Alpha", "https://example.com/logo.png", SOURCE, "ok", 128));
+        assert_eq!(
+            (m.title.as_str(), m.poster.as_str(), m.source.as_str(), m.status(100).status, m.bitrate),
+            ("Alpha", "https://example.com/logo.png", SOURCE, "ok", 128)
+        );
         assert!(s.directory_due(100).is_empty(), "refreshed early");
         assert_eq!(s.directory_due(100 + DIR_REFRESH + 1).len(), 1);
         // A working station's address is never changed by itself.
         let moved = dir_station(&st.id, "https://cdn.example/moved.mp3", "https://example.com/new.png", false);
         s.apply_directory_refresh(id, &moved, 200);
         let m = s.station(id).unwrap();
-        assert_eq!((m.poster.as_str(), m.url.as_str(), m.status(200).status), ("https://example.com/new.png", "https://cdn.example/a.mp3", "dead"));
+        assert_eq!(
+            (m.poster.as_str(), m.url.as_str(), m.status(200).status),
+            ("https://example.com/new.png", "https://cdn.example/a.mp3", "dead")
+        );
         // It stops answering here and has moved: follows it.
         s.radio_result(id, Some(&StationError::Other("gone".into())), 300, 600);
         s.apply_directory_refresh(id, &moved, 300);
@@ -636,9 +676,14 @@ mod tests {
         let m = s.station(id).unwrap().status(300);
         assert!(m.status != "ok" && !m.reason.is_empty());
         // An address that is already another station isn't taken.
-        let other = s.save_directory_station("L", &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true), 400);
+        let other =
+            s.save_directory_station("L", &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true), 400);
         s.radio_result(other, Some(&StationError::NotAudio), 400, 600);
-        s.apply_directory_refresh(other, &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/moved.mp3", "", true), 400);
+        s.apply_directory_refresh(
+            other,
+            &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/moved.mp3", "", true),
+            400,
+        );
         assert_eq!(s.station(other).unwrap().url, "https://cdn.example/b.mp3");
     }
 

@@ -352,7 +352,9 @@ impl Directory {
             q.limit = 30;
         }
         q.offset = q.offset.min(MAX_OFFSET);
-        let key = [&q.text, &q.tag, &q.country.to_uppercase(), &q.language, &q.limit.to_string(), &q.offset.to_string()].map(String::as_str).join("\0");
+        let key = [&q.text, &q.tag, &q.country.to_uppercase(), &q.language, &q.limit.to_string(), &q.offset.to_string()]
+            .map(String::as_str)
+            .join("\0");
         if let Some((at, r)) = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).searches.get(&key)
             && at.elapsed() < SEARCH_TTL
         {
@@ -416,7 +418,12 @@ impl Directory {
             stationcount: i64,
         }
         let list = |path: &'static str, limit: usize| async move {
-            let q = [("hidebroken", "true".to_owned()), ("order", "stationcount".to_owned()), ("reverse", "true".to_owned()), ("limit", limit.to_string())];
+            let q = [
+                ("hidebroken", "true".to_owned()),
+                ("order", "stationcount".to_owned()),
+                ("reverse", "true".to_owned()),
+                ("limit", limit.to_string()),
+            ];
             self.get::<Vec<Counted>>(path, &q).await
         };
         let tidy = |raw: Vec<Counted>, with_code: bool, limit: usize| -> Vec<Count> {
@@ -437,7 +444,8 @@ impl Directory {
             }
             out
         };
-        let (countries, tags, langs) = (list("/json/countries", 250).await?, list("/json/tags", 80).await?, list("/json/languages", 80).await?);
+        let (countries, tags, langs) =
+            (list("/json/countries", 250).await?, list("/json/tags", 80).await?, list("/json/languages", 80).await?);
         let mut f = Facets { countries: tidy(countries, true, 250), tags: tidy(tags, false, 60), languages: tidy(langs, false, 60) };
         f.countries.sort_by(|a, b| a.name.cmp(&b.name));
         self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).facets = Some((Instant::now(), f.clone()));
@@ -459,10 +467,21 @@ mod tests {
         assert_eq!(got.len(), 2, "private, loopback, file, password and bad-ID entries should be dropped: {got:?}");
         let a = &got[0];
         assert_eq!((a.id.as_str(), a.name.as_str(), a.url.as_str()), (crate::testkit::DIR_A, "Alpha", "https://cdn.example/Alpha.mp3"));
-        assert_eq!((a.country.as_str(), a.country_code.as_str(), a.language.as_str(), a.codec.as_str(), a.bitrate, a.working), ("Netherlands", "NL", "dutch", "MP3", 128, true));
+        assert_eq!(
+            (a.country.as_str(), a.country_code.as_str(), a.language.as_str(), a.codec.as_str(), a.bitrate, a.working),
+            ("Netherlands", "NL", "dutch", "MP3", 128, true)
+        );
         assert_eq!(a.tags.join(","), "jazz,smooth,funk");
         let b = &got[1];
-        assert!(!b.name.contains(['<', '>', '\u{202e}']) && b.logo.is_empty() && b.homepage.is_empty() && b.codec.is_empty() && b.bitrate == 0 && b.country_code.is_empty(), "hostile entry: {b:?}");
+        assert!(
+            !b.name.contains(['<', '>', '\u{202e}'])
+                && b.logo.is_empty()
+                && b.homepage.is_empty()
+                && b.codec.is_empty()
+                && b.bitrate == 0
+                && b.country_code.is_empty(),
+            "hostile entry: {b:?}"
+        );
         // The same question isn't asked twice.
         let n = f.searches.load(Ordering::SeqCst);
         d.search(Query { text: "al".into(), ..Query::default() }).await.unwrap();

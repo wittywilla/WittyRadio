@@ -115,7 +115,9 @@ mod tests {
 
     #[test]
     fn a_hostile_playlist_gives_clean_stations_and_no_more_than_the_limit() {
-        let got = parse("#EXTM3U\n#EXTINF:-1 group-title=\"<b>Rock</b>\",<script>x</script>Name\u{202e}\nhttps://a.example/s\njavascript:alert(1)\nfile:///etc/passwd\nhttp://\n");
+        let got = parse(
+            "#EXTM3U\n#EXTINF:-1 group-title=\"<b>Rock</b>\",<script>x</script>Name\u{202e}\nhttps://a.example/s\njavascript:alert(1)\nfile:///etc/passwd\nhttp://\n",
+        );
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].name.as_str(), got[0].genre.as_str()), ("xName", "Rock"));
         // An HLS playlist's segments aren't stations.
@@ -129,8 +131,12 @@ mod tests {
 
     #[test]
     fn pls_and_m3u_give_names_and_addresses() {
-        let pls = parse("[playlist]\nNumberOfEntries=2\nFile1=https://a.example/one\nTitle1=One\nFILE2=https://a.example/two\nTITLE2=Two\n");
-        assert_eq!(pls.iter().map(|s| (s.name.as_str(), s.url.as_str())).collect::<Vec<_>>(), [("One", "https://a.example/one"), ("Two", "https://a.example/two")]);
+        let pls =
+            parse("[playlist]\nNumberOfEntries=2\nFile1=https://a.example/one\nTitle1=One\nFILE2=https://a.example/two\nTITLE2=Two\n");
+        assert_eq!(
+            pls.iter().map(|s| (s.name.as_str(), s.url.as_str())).collect::<Vec<_>>(),
+            [("One", "https://a.example/one"), ("Two", "https://a.example/two")]
+        );
         let m3u = parse("\u{feff}#EXTM3U\n#EXTINF:-1,A\nhttps://a.example/a\nhttps://a.example/b\n");
         assert_eq!((m3u[0].name.as_str(), m3u[1].name.as_str()), ("A", ""));
     }
@@ -138,7 +144,21 @@ mod tests {
     /// Whatever text arrives, reading it neither panics nor gives too many.
     #[test]
     fn hostile_text_is_survived() {
-        let pieces = ["#EXTM3U", "#EXTINF:", ",", "File", "Title9=", "=", "group-title=\"", "\"", "http://a.example/", "[playlist]", "\u{feff}", "é", "\n"];
+        let pieces = [
+            "#EXTM3U",
+            "#EXTINF:",
+            ",",
+            "File",
+            "Title9=",
+            "=",
+            "group-title=\"",
+            "\"",
+            "http://a.example/",
+            "[playlist]",
+            "\u{feff}",
+            "é",
+            "\n",
+        ];
         let mut seed = 7u32;
         for _ in 0..300 {
             let mut s = String::new();

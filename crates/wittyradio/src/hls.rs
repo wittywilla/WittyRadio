@@ -318,7 +318,20 @@ mod tests {
     #[test]
     fn hostile_playlists_are_survived() {
         let b = base("https://radio.example/live/");
-        let pieces = ["#EXTM3U", "#EXT-X-MEDIA:URI=\"a\"", "#EXTINF:1,t", "s", "#EXT-X-KEY:", "URI=\"", "\"\"", "#", "=\",,", "\u{0}", "#EXT-X-STREAM-INF:CODECS=\"", "é"];
+        let pieces = [
+            "#EXTM3U",
+            "#EXT-X-MEDIA:URI=\"a\"",
+            "#EXTINF:1,t",
+            "s",
+            "#EXT-X-KEY:",
+            "URI=\"",
+            "\"\"",
+            "#",
+            "=\",,",
+            "\u{0}",
+            "#EXT-X-STREAM-INF:CODECS=\"",
+            "é",
+        ];
         let mut seed = 99u32;
         for _ in 0..300 {
             let mut s = String::new();

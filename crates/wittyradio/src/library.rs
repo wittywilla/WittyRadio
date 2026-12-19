@@ -238,11 +238,13 @@ pub async fn pictures(host: &HostClient, client: &Client, store: &Store, library
 
 /// Puts every item of a library on the server, and what comes back is kept: which item is which.
 pub async fn sync(host: &HostClient, client: &Client, store: &Store, library: &str) -> Res<()> {
-    let (kind, entries) = store.read(|s| match s.library(library) {
-        Some(l) if l.kind == PODCASTS => Some((PODCASTS, episode_entries(s, store, library))),
-        Some(_) => Some((RADIO, station_entries(s, library))),
-        None => None,
-    }).ok_or_else(|| Fail::new(404, "not found"))?;
+    let (kind, entries) = store
+        .read(|s| match s.library(library) {
+            Some(l) if l.kind == PODCASTS => Some((PODCASTS, episode_entries(s, store, library))),
+            Some(_) => Some((RADIO, station_entries(s, library))),
+            None => None,
+        })
+        .ok_or_else(|| Fail::new(404, "not found"))?;
     let ids = put(host, library, entries).await?;
     if kind == PODCASTS {
         let podcasts: Vec<i64> = store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
@@ -316,7 +318,9 @@ mod tests {
         assert_eq!(picture_type(b"GIF89a"), Some("image/gif"));
         assert_eq!(picture_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(picture_type(&[0, 0, 1, 0, 1, 0]), Some("image/x-icon"));
-        for hostile in [&b"<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>"[..], b"<html><script>alert(1)</script>", b"", b"MZ"] {
+        for hostile in
+            [&b"<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>"[..], b"<html><script>alert(1)</script>", b"", b"MZ"]
+        {
             assert_eq!(picture_type(hostile), None, "{hostile:?}");
         }
     }

@@ -63,7 +63,7 @@ impl Fake {
 
 /// What the fake server lets a person see: a "kid" sees nothing that is rated for grown-ups.
 fn allowed(token: &str, i: &host::Item) -> bool {
-    token != "kid" || i.fields.get("wittyradio.contentRating").is_none()
+    token != "kid" || !i.fields.contains_key("wittyradio.contentRating")
 }
 
 impl HostApi for Fake {
@@ -107,12 +107,27 @@ impl HostApi for Fake {
             );
             let mut fields = e.fields.clone();
             fields.insert("path".into(), e.path.clone().into());
-            w.items.push(host::Item { id: item_id.clone(), library: id.clone(), kind: e.kind, title: e.title, fields, tags: e.tags, ..host::Item::default() });
+            w.items.push(host::Item {
+                id: item_id.clone(),
+                library: id.clone(),
+                kind: e.kind,
+                title: e.title,
+                fields,
+                tags: e.tags,
+                ..host::Item::default()
+            });
             ids.push(host::LibraryItemId { path: e.path, id: item_id });
         }
         Ok(ids)
     }
-    async fn put_item_picture(&self, _: String, _h: axum::http::HeaderMap, id: String, _kind: String, _data: Vec<u8>) -> Result<host::PictureMade, Problem> {
+    async fn put_item_picture(
+        &self,
+        _: String,
+        _h: axum::http::HeaderMap,
+        id: String,
+        _kind: String,
+        _data: Vec<u8>,
+    ) -> Result<host::PictureMade, Problem> {
         let mut w = self.world();
         *w.pictures.entry(id.clone()).or_default() += 1;
         Ok(host::PictureMade { id: format!("{}", 5000 + w.pictures.len()) })
@@ -150,7 +165,12 @@ struct Rig {
 }
 
 fn quick() -> Tuning {
-    Tuning { fail_gap: -1, pause: Duration::from_millis(1), times: Times { open: Duration::from_secs(5), probe: Duration::from_secs(5) }, keep_free: 0 }
+    Tuning {
+        fail_gap: -1,
+        pause: Duration::from_millis(1),
+        times: Times { open: Duration::from_secs(5), probe: Duration::from_secs(5) },
+        keep_free: 0,
+    }
 }
 
 /// An app that may reach these servers of the test's own (and nothing else on this machine).
@@ -163,9 +183,14 @@ async fn setup_with(servers: &[SocketAddr], tuning: Tuning, own: Option<Arc<Clie
     let folder = tempfile::tempdir().unwrap();
     let world = Arc::new(Mutex::new(World::default()));
     let at = socket::address(folder.path(), "host");
-    let guard = |_: &'static _, p: &axum::http::request::Parts| Ok(p.headers["authorization"].to_str().unwrap().trim_start_matches("Bearer ").to_owned());
+    let guard = |_: &'static _, p: &axum::http::request::Parts| {
+        Ok(p.headers["authorization"].to_str().unwrap().trim_start_matches("Bearer ").to_owned())
+    };
     tokio::spawn(axum::serve(socket::Listener::bind(&at).unwrap(), host::router(Arc::new(Fake(world.clone())), guard)).into_future());
-    let mk = |t: &str| Hosts { module: HostClient(Caller::new(Http::new(&at), rt::bearer("module").unwrap())), me: HostClient(Caller::new(Http::new(&at), rt::bearer(t).unwrap())) };
+    let mk = |t: &str| Hosts {
+        module: HostClient(Caller::new(Http::new(&at), rt::bearer("module").unwrap())),
+        me: HostClient(Caller::new(Http::new(&at), rt::bearer(t).unwrap())),
+    };
     let dir = FakeDirectory::start().await;
     let mut allow = servers.to_vec();
     allow.push(dir.addr);
@@ -242,8 +267,12 @@ async fn stations() -> (SocketAddr, Arc<AtomicUsize>) {
                         .unwrap()
                 }
                 "/live.m3u8" => audio(LIVE.as_bytes().to_vec().leak(), "application/vnd.apple.mpegurl"),
-                "/nested.m3u8" => audio(b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\nlive.m3u8\n", "application/x-mpegurl"),
-                "/locked.m3u8" => audio(b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:6,\nseg1.aac\n", "application/vnd.apple.mpegurl"),
+                "/nested.m3u8" => {
+                    audio(b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\nlive.m3u8\n", "application/x-mpegurl")
+                }
+                "/locked.m3u8" => {
+                    audio(b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF:6,\nseg1.aac\n", "application/vnd.apple.mpegurl")
+                }
                 "/seg1.aac" => audio(b"ID3\x03\x00\x00\x00\x00\x00\x15TIT2\x00\x00\x00\x0b\x00\x00\x00Track Name\x00AUDIO", "audio/aac"),
                 "/sub/seg.ts" => audio(b"TS", "video/mp2t"),
                 "/page.aac" => audio(b"<script>x</script>", "text/html"),
@@ -294,7 +323,6 @@ async fn a_station_is_an_item_whose_address_stays_with_administrators() {
     }
 }
 
-
 /// A server that runs `f` with its own address, so what it serves can point back at itself.
 async fn serve_with(f: impl FnOnce(SocketAddr) -> Router) -> SocketAddr {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -332,7 +360,8 @@ async fn shows(grown: Arc<std::sync::atomic::AtomicBool>) -> SocketAddr {
                     "/late.xml" => xml(feed_of(&base, "Late Show", &[("late-1", true)])),
                     "/story.xml" => xml(feed_of(&base, "Story Time", &[("story-1", false)])),
                     "/grow.xml" => {
-                        let more: &[(&str, bool)] = if grown.load(Ordering::SeqCst) { &[("g-1", false), ("g-2", false)] } else { &[("g-1", false)] };
+                        let more: &[(&str, bool)] =
+                            if grown.load(Ordering::SeqCst) { &[("g-1", false), ("g-2", false)] } else { &[("g-1", false)] };
                         xml(feed_of(&base, "Growing", more))
                     }
                     "/huge.xml" => Response::builder().body(Body::from(vec![b' '; 21 << 20])).unwrap(),
@@ -393,7 +422,10 @@ async fn a_show_whose_episodes_a_person_cannot_see_stays_out_of_sight() {
     let late = r.app.store.read(|s| s.podcasts.iter().find(|p| p.title == "Late Show").unwrap().id);
     let rows = |w: Who, h: Hosts| {
         let r = &r;
-        async move { serde_json::to_string(&r.app.rows(&w, &Settings::default(), &h, sources::EPISODES, &asked(&[("podcast", json!(late))])).await).unwrap() }
+        async move {
+            serde_json::to_string(&r.app.rows(&w, &Settings::default(), &h, sources::EPISODES, &asked(&[("podcast", json!(late))])).await)
+                .unwrap()
+        }
     };
     assert!(!rows(person(), r.kid.clone()).await.contains("late-1"));
     let seen = rows(person(), r.admin.clone()).await;
@@ -512,7 +544,10 @@ async fn episodes_play_from_the_file_or_through_this_server_with_ranges() {
     assert!(all.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
     assert_eq!(body(all).await, FILE);
     let part = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=0-3")).await.unwrap();
-    assert_eq!((part.status().as_u16(), part.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()), (206, "bytes 0-3/20".to_owned()));
+    assert_eq!(
+        (part.status().as_u16(), part.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
+        (206, "bytes 0-3/20".to_owned())
+    );
     assert_eq!(body(part).await, b"0123");
     // What isn't sound is passed as nothing a browser would open.
     let page = relay::episode_stream(&r.app, &r.admin, id, &two, None).await.unwrap();
@@ -520,7 +555,10 @@ async fn episodes_play_from_the_file_or_through_this_server_with_ranges() {
     // Downloaded: the file, with the ranges a file has.
     r.app.download(id, &one).await.unwrap();
     let file = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
-    assert_eq!((file.status().as_u16(), file.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()), (206, "bytes 5-9/20".to_owned()));
+    assert_eq!(
+        (file.status().as_u16(), file.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
+        (206, "bytes 5-9/20".to_owned())
+    );
     assert_eq!(body(file).await, b"56789");
     let past = relay::episode_stream(&r.app, &r.admin, id, &one, Some("bytes=50-")).await.unwrap();
     assert_eq!(past.status(), 416);
@@ -556,7 +594,12 @@ async fn a_library_removed_on_the_server_takes_its_shows_and_stations() {
 #[tokio::test]
 async fn the_real_client_refuses_this_machine_for_feeds_streams_checks_and_redirects() {
     let (st, private) = stations().await;
-    let back = serve_with(|_| Router::new().fallback(move || async move { Response::builder().status(302).header(header::LOCATION, format!("http://{st}/private")).body(Body::empty()).unwrap() })).await;
+    let back = serve_with(|_| {
+        Router::new().fallback(move || async move {
+            Response::builder().status(302).header(header::LOCATION, format!("http://{st}/private")).body(Body::empty()).unwrap()
+        })
+    })
+    .await;
     let real = Client::new();
     let times = Times::default();
     let local = format!("http://{st}/audio");
@@ -577,7 +620,8 @@ async fn the_real_client_refuses_this_machine_for_feeds_streams_checks_and_redir
 #[tokio::test]
 async fn a_station_that_never_answers_is_given_up() {
     let silent = crate::testkit::serve_silent().await;
-    let r = setup(&[silent], Tuning { times: Times { open: Duration::from_millis(300), probe: Duration::from_millis(300) }, ..quick() }).await;
+    let r =
+        setup(&[silent], Tuning { times: Times { open: Duration::from_millis(300), probe: Duration::from_millis(300) }, ..quick() }).await;
     let lib = radio(&r).await;
     let (id, _) = station(&r, &lib, "Quiet", &format!("http://{silent}/s")).await;
     let failed = r.app.check_station(&r.admin.module, id).await.unwrap().expect("a station that says nothing is not on air");
@@ -654,7 +698,10 @@ async fn an_hls_station_leads_back_here_and_only_here() {
     assert!(links.iter().all(|l| l.ends_with("&ticket=TICKET")), "a player that can't sign in must keep its ticket: {links:?}");
     let sealed = |l: &str| l.trim_start_matches("hls?u=").split('&').next().unwrap().to_owned();
     let seg = relay::station_part(&r.app, 2, &r.admin, id, &sealed(links[0]), None, None).await.unwrap();
-    assert!(seg.headers()["content-security-policy"].to_str().unwrap().contains("sandbox") && seg.headers()["x-content-type-options"] == "nosniff");
+    assert!(
+        seg.headers()["content-security-policy"].to_str().unwrap().contains("sandbox")
+            && seg.headers()["x-content-type-options"] == "nosniff"
+    );
     assert!(String::from_utf8_lossy(&body(seg).await).contains("AUDIO"));
     assert_eq!(relay::station_part(&r.app, 2, &r.admin, id, &sealed(links[1]), None, None).await.unwrap().status(), 200);
     let now = relay::station_now(&r.app, &r.admin, id).await.unwrap();
@@ -713,12 +760,21 @@ async fn the_directory_is_for_administrators_follows_its_setting_and_adds_only_w
     assert!(serde_json::to_string(&rows).unwrap().contains("Alpha"));
     let found = r.app.directory_search(&set, crate::directory::Query { text: "alpha".into(), ..Default::default() }, &lib).await.unwrap();
     assert!(found.iter().any(|(d, added)| d.id == DIR_A && !added), "{found:?}");
-    assert!(found.iter().all(|(d, _)| !d.name.contains("script") && !d.url.contains("192.168") && !d.url.contains("secret") && d.id != "../../etc/passwd"));
+    assert!(
+        found.iter().all(|(d, _)| !d.name.contains("script")
+            && !d.url.contains("192.168")
+            && !d.url.contains("secret")
+            && d.id != "../../etc/passwd")
+    );
     assert!(!r.app.rows(&admin(), &set, &r.admin, sources::FACETS, &asked(&[])).await.is_empty());
     // Details come from the directory, whatever the request says: the request only has its id.
     let id = r.app.add_from_directory(&r.admin.module, &set, &lib, DIR_A).await.unwrap();
     let s = r.app.store.read(|s| s.station(id).unwrap().clone());
-    assert_eq!((s.title.as_str(), s.url.as_str(), s.source.as_str(), s.source_id.as_str(), s.country.as_str(), s.bitrate), ("Alpha", "https://cdn.example/Alpha.mp3", "radio-browser", DIR_A, "Netherlands", 128), "{s:?}");
+    assert_eq!(
+        (s.title.as_str(), s.url.as_str(), s.source.as_str(), s.source_id.as_str(), s.country.as_str(), s.bitrate),
+        ("Alpha", "https://cdn.example/Alpha.mp3", "radio-browser", DIR_A, "Netherlands", 128),
+        "{s:?}"
+    );
     assert_eq!(s.poster, "https://example.com/logo.png");
     assert_eq!(status_of(&r, id).status, "ok");
     while r.dir.clicks.load(Ordering::SeqCst) == 0 {
@@ -738,11 +794,16 @@ async fn the_directory_is_for_administrators_follows_its_setting_and_adds_only_w
     // Turned off: nothing is sent, and the answer says why.
     let off = Settings { directory: false, ..Settings::default() };
     let (before, by) = (r.dir.searches.load(Ordering::SeqCst), r.dir.by_uuid.load(Ordering::SeqCst));
-    let refused = r.app.directory_search(&off, crate::directory::Query { text: "other".into(), ..Default::default() }, &lib).await.unwrap_err();
+    let refused =
+        r.app.directory_search(&off, crate::directory::Query { text: "other".into(), ..Default::default() }, &lib).await.unwrap_err();
     assert!(refused.status == 403 && refused.message.contains("turned off"), "{refused}");
     assert_eq!(code(r.app.add_from_directory(&r.admin.module, &off, &lib, DIR_B).await), 403);
     assert_eq!(code(r.app.directory_browse(&off).await), 403);
-    assert_eq!((r.dir.searches.load(Ordering::SeqCst), r.dir.by_uuid.load(Ordering::SeqCst)), (before, by), "the directory was contacted while turned off");
+    assert_eq!(
+        (r.dir.searches.load(Ordering::SeqCst), r.dir.by_uuid.load(Ordering::SeqCst)),
+        (before, by),
+        "the directory was contacted while turned off"
+    );
 }
 
 #[tokio::test]
@@ -846,7 +907,8 @@ async fn stations_are_added_by_address_and_from_playlists_and_removed() {
     let id = r.app.add_station(&r.admin.module, &lib, "One", "https://one.example/live", "Jazz").await.unwrap();
     assert_eq!(code(r.app.add_station(&r.admin.module, &lib, "Bad", "javascript:alert(1)", "").await), 400);
     assert_eq!(code(r.app.add_station(&r.admin.module, "nope", "Bad", "https://x.example/", "").await), 400);
-    let added = r.app.import_playlist(&r.admin.module, &lib, "#EXTM3U\n#EXTINF:-1,Two\nhttps://two.example/s\nfile:///etc/passwd\n").await.unwrap();
+    let added =
+        r.app.import_playlist(&r.admin.module, &lib, "#EXTM3U\n#EXTINF:-1,Two\nhttps://two.example/s\nfile:///etc/passwd\n").await.unwrap();
     assert_eq!(added, 1);
     assert_eq!(items_of(&r, &lib).len(), 2);
     r.app.remove_station(&r.admin.module, id).await.unwrap();
@@ -865,7 +927,9 @@ fn json_file(text: &str) -> Value {
 #[test]
 fn the_screens_and_routes_declare_what_the_module_answers() {
     let screens = json_file(include_str!("../../../screens.json"));
-    let names = |key: &str, field: &str| -> Vec<String> { screens[key].as_array().unwrap().iter().map(|v| v[field].as_str().unwrap().to_owned()).collect() };
+    let names = |key: &str, field: &str| -> Vec<String> {
+        screens[key].as_array().unwrap().iter().map(|v| v[field].as_str().unwrap().to_owned()).collect()
+    };
     let mut sources_declared = names("sources", "type");
     let mut sources_served: Vec<String> = sources::NAMES.iter().map(|s| (*s).to_owned()).collect();
     sources_declared.sort();
@@ -878,12 +942,21 @@ fn the_screens_and_routes_declare_what_the_module_answers() {
     assert_eq!(commands_declared, commands_served);
     // The routes that play something take a ticket, so a player that can't sign in can use them.
     let api = json_file(include_str!("../../../api.json"));
-    for (path, auth) in [("/stations/{id}/stream", "ticket"), ("/stations/{id}/hls", "ticket"), ("/episodes/{podcast}/{hash}/stream", "ticket"), ("/podcasts", "user"), ("/stations", "user")] {
+    for (path, auth) in [
+        ("/stations/{id}/stream", "ticket"),
+        ("/stations/{id}/hls", "ticket"),
+        ("/episodes/{podcast}/{hash}/stream", "ticket"),
+        ("/podcasts", "user"),
+        ("/stations", "user"),
+    ] {
         assert_eq!(api["paths"][path]["get"]["x-witty-auth"], auth, "{path}");
     }
     // The settings are the two the module reads, with their defaults.
     let set = json_file(include_str!("../../../settings.json"));
-    assert_eq!((set["properties"]["radioDirectory"]["default"].clone(), set["properties"]["radioChecks"]["default"].clone()), (json!(true), json!(false)));
+    assert_eq!(
+        (set["properties"]["radioDirectory"]["default"].clone(), set["properties"]["radioChecks"]["default"].clone()),
+        (json!(true), json!(false))
+    );
 }
 
 #[test]

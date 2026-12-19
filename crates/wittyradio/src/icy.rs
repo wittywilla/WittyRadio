@@ -17,6 +17,7 @@ pub struct IcyFilter {
 }
 
 /// A stream that ended in the middle of a metadata block.
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct CutOff;
 
@@ -71,6 +72,7 @@ impl IcyFilter {
     }
 
     /// The stream ended: a block cut off in the middle is an error, an end between blocks is not.
+    #[cfg(test)]
     pub fn finish(&self) -> Result<(), CutOff> {
         match self.block_left {
             Some(n) if n != usize::MAX => Err(CutOff),
@@ -305,7 +307,8 @@ mod tests {
     fn id3_tag(frames: &[Vec<u8>]) -> Vec<u8> {
         let body: Vec<u8> = frames.concat();
         let n = body.len();
-        let mut head = vec![b'I', b'D', b'3', 3, 0, 0, (n >> 21 & 0x7f) as u8, (n >> 14 & 0x7f) as u8, (n >> 7 & 0x7f) as u8, (n & 0x7f) as u8];
+        let mut head =
+            vec![b'I', b'D', b'3', 3, 0, 0, (n >> 21 & 0x7f) as u8, (n >> 14 & 0x7f) as u8, (n >> 7 & 0x7f) as u8, (n & 0x7f) as u8];
         head.extend(body);
         head
     }
@@ -341,7 +344,13 @@ mod tests {
         fragmented.extend(b"moofmdat");
         assert_eq!(segment_title(&fragmented), "Band - Song");
         // A box that says it's bigger or smaller than it is gives no trouble.
-        let bad: [&[u8]; 5] = [b"", b"emsg", &[0, 0, 0, 1, b'e', b'm', b's', b'g'], &[0xff, 0xff, 0xff, 0xff, b'e', b'm', b's', b'g', b'I', b'D', b'3'], b"moof............"];
+        let bad: [&[u8]; 5] = [
+            b"",
+            b"emsg",
+            &[0, 0, 0, 1, b'e', b'm', b's', b'g'],
+            &[0xff, 0xff, 0xff, 0xff, b'e', b'm', b's', b'g', b'I', b'D', b'3'],
+            b"moof............",
+        ];
         for b in bad {
             assert_eq!(segment_title(b), "", "{b:?}");
         }

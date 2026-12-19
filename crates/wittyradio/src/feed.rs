@@ -85,7 +85,8 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, String> {
                 return None; // no episode, or not on the web
             }
             let x = it.itunes_ext();
-            let explicit = x.and_then(|x| x.explicit()).is_some_and(|e| ["true", "yes", "explicit"].iter().any(|w| e.trim().eq_ignore_ascii_case(w)));
+            let explicit =
+                x.and_then(|x| x.explicit()).is_some_and(|e| ["true", "yes", "explicit"].iter().any(|w| e.trim().eq_ignore_ascii_case(w)));
             let num = |v: Option<&str>| v.and_then(|v| v.trim().parse::<i64>().ok());
             Some(FeedEpisode {
                 title: it.title().unwrap_or("").trim().to_owned(),
@@ -173,6 +174,9 @@ mod tests {
         .unwrap();
         assert_eq!(f.image, "https://a.example/i.png");
         assert_eq!(f.episodes.len(), 1);
-        assert_eq!((f.episodes[0].title.as_str(), f.episodes[0].codec.as_str(), f.episodes[0].guid.as_str()), ("C", "opus", "https://a.example/c.ogg"));
+        assert_eq!(
+            (f.episodes[0].title.as_str(), f.episodes[0].codec.as_str(), f.episodes[0].guid.as_str()),
+            ("C", "opus", "https://a.example/c.ogg")
+        );
     }
 }

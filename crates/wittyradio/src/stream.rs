@@ -117,7 +117,11 @@ fn media_type(ct: &str) -> String {
 /// a web page from this site.
 pub fn audio_type(ct: &str) -> bool {
     let ct = ct.to_ascii_lowercase();
-    ct.starts_with("audio/") || ct.starts_with("application/ogg") || ct.starts_with("video/mp2t") || ct == "application/octet-stream" || ct.is_empty()
+    ct.starts_with("audio/")
+        || ct.starts_with("application/ogg")
+        || ct.starts_with("video/mp2t")
+        || ct == "application/octet-stream"
+        || ct.is_empty()
 }
 
 /// Whether the first bytes are needed to tell what an answer is.
@@ -173,12 +177,22 @@ async fn open_once(client: &Client, raw: &str) -> Result<Opened, StationError> {
     let head = if needs_head(&ct) { res.peek(512).await.map_err(unreachable)?.to_vec() } else { Vec::new() };
     match classify(&ct, base.path(), &head) {
         Kind::Playlist => {
-            let (body, more) = res.read_limited(MAX_HLS_PLAYLIST).await.map_err(|_| StationError::Other("that station's playlist can't be read".into()))?;
+            let (body, more) = res
+                .read_limited(MAX_HLS_PLAYLIST)
+                .await
+                .map_err(|_| StationError::Other("that station's playlist can't be read".into()))?;
             if more {
                 return Err(StationError::Other("that station's playlist can't be read".into()));
             }
             if body.windows(7).any(|w| w == b"#EXT-X-") {
-                return Ok(Opened::Stream(Box::new(StationStream { url: base, content_type: String::new(), meta_int: 0, headers: res.headers.clone(), hls: Some(body), body: None })));
+                return Ok(Opened::Stream(Box::new(StationStream {
+                    url: base,
+                    content_type: String::new(),
+                    meta_int: 0,
+                    headers: res.headers.clone(),
+                    hls: Some(body),
+                    body: None,
+                })));
             }
             if body.len() > MAX_STATION_PLAYLIST {
                 return Err(StationError::Other("that station's playlist is too long".into()));
@@ -362,7 +376,9 @@ mod tests {
                     "/empty.pls" => reply("audio/x-scpls", "[playlist]\nNumberOfEntries=0\n"),
                     "/huge.m3u" => reply("audio/mpegurl", "#comment line\n".repeat(300_000)),
                     "/live.m3u8" => reply("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg1.aac\n"),
-                    "/bad-metaint" => Reply::builder().header(header::CONTENT_TYPE, "audio/mpeg").header("icy-metaint", "-5").body(Body::empty()).unwrap(),
+                    "/bad-metaint" => {
+                        Reply::builder().header(header::CONTENT_TYPE, "audio/mpeg").header("icy-metaint", "-5").body(Body::empty()).unwrap()
+                    }
                     _ => Reply::builder().status(404).body(Body::empty()).unwrap(),
                 }
             }
@@ -422,7 +438,9 @@ mod tests {
         // The outer server stands in for a station on the internet: only it is let through.
         let outer = serve(Router::new().fallback(move |uri: Uri| async move {
             match uri.path() {
-                "/redirect" => Reply::builder().status(302).header(header::LOCATION, format!("http://{inner}/admin")).body(Body::empty()).unwrap(),
+                "/redirect" => {
+                    Reply::builder().status(302).header(header::LOCATION, format!("http://{inner}/admin")).body(Body::empty()).unwrap()
+                }
                 "/list.pls" => reply("audio/x-scpls", format!("[playlist]\nFile1=http://{inner}/admin\n")),
                 _ => reply("audio/x-mpegurl", format!("#EXTM3U\nhttp://{inner}/admin\n")),
             }

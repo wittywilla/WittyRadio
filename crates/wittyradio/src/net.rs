@@ -188,7 +188,9 @@ pub fn public_host(host: &str) -> bool {
     if host == "localhost" || !host.contains('.') {
         return false;
     }
-    ![".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".corp", ".home.arpa", ".localdomain"].iter().any(|s| host.ends_with(s))
+    ![".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".corp", ".home.arpa", ".localdomain"]
+        .iter()
+        .any(|s| host.ends_with(s))
 }
 
 // ---------------------------------------------------------------------------
@@ -270,7 +272,9 @@ struct Proxy {
 
 impl Proxy {
     fn from_env() -> Option<Self> {
-        let raw = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].iter().find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()))?;
+        let raw = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]
+            .iter()
+            .find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()))?;
         let u = Url::parse(&raw).ok()?;
         let at = format!("{}:{}", u.host_str()?, u.port_or_known_default()?);
         let auth = (!u.username().is_empty()).then(|| {
@@ -421,7 +425,15 @@ impl Client {
             .map_err(|_| err("can't be reached: it didn't answer in time"))?
             .map_err(|_| err("can't be reached: it didn't answer properly"))?;
         let (parts, body) = res.into_parts();
-        Ok(Response { status: parts.status.as_u16(), headers: parts.headers, url: url.clone(), body, pending: BytesMut::new(), _guard: guard, _sender: sender })
+        Ok(Response {
+            status: parts.status.as_u16(),
+            headers: parts.headers,
+            url: url.clone(),
+            body,
+            pending: BytesMut::new(),
+            _guard: guard,
+            _sender: sender,
+        })
     }
 
     /// Fetches an address, following redirects that lead to the internet.
@@ -457,7 +469,9 @@ async fn tunnel(p: &Proxy, host: &str, port: u16) -> Result<TcpStream, NetError>
         .map_err(|_| err("can't be reached: no way out"))?;
     let to = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
     let auth = p.auth.as_ref().map(|a| format!("Proxy-Authorization: {a}\r\n")).unwrap_or_default();
-    s.write_all(format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{auth}\r\n").as_bytes()).await.map_err(|_| err("can't be reached: no way out"))?;
+    s.write_all(format!("CONNECT {to} HTTP/1.1\r\nHost: {to}\r\n{auth}\r\n").as_bytes())
+        .await
+        .map_err(|_| err("can't be reached: no way out"))?;
     let mut head = Vec::with_capacity(256);
     let mut b = [0u8; 1];
     let read = async {
@@ -469,7 +483,10 @@ async fn tunnel(p: &Proxy, host: &str, port: u16) -> Result<TcpStream, NetError>
         }
         Ok(())
     };
-    tokio::time::timeout(CONNECT_TIME, read).await.map_err(|_| err("can't be reached: the way out didn't answer"))?.map_err(|_| err("can't be reached: no way out"))?;
+    tokio::time::timeout(CONNECT_TIME, read)
+        .await
+        .map_err(|_| err("can't be reached: the way out didn't answer"))?
+        .map_err(|_| err("can't be reached: no way out"))?;
     let line = String::from_utf8_lossy(&head);
     if line.split(' ').nth(1) != Some("200") {
         return Err(err("can't be reached: it isn't allowed to reach there"));
@@ -602,9 +619,8 @@ mod tests {
 
     #[test]
     fn this_machines_own_global_networks_are_refused_too() {
-        let nets = nets_of_cards(
-            [(ip("8.8.8.8"), 24), (ip("192.168.1.5"), 24), (ip("2606:4700::5"), 32), (ip("::ffff:1.2.3.4"), 8)].into_iter(),
-        );
+        let nets =
+            nets_of_cards([(ip("8.8.8.8"), 24), (ip("192.168.1.5"), 24), (ip("2606:4700::5"), 32), (ip("::ffff:1.2.3.4"), 8)].into_iter());
         // The private card needs no place of its own; a narrow net is kept, a wide one is only the address.
         assert_eq!(nets.len(), 3);
         assert!(nets[0].contains(ip("8.8.8.200")) && !nets[0].contains(ip("8.8.9.1")));

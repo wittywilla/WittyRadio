@@ -12,8 +12,7 @@ pub fn plain(s: &str) -> String {
     let s = s.replace("</p><p>", "\n\n");
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
-    let mut chars = s.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
+    for (i, c) in s.char_indices() {
         match c {
             '<' if !in_tag => {
                 // A tag needs its closing bracket: a lone "<" is just text.
@@ -73,7 +72,8 @@ pub fn web_url(s: &str) -> String {
 
 /// What a station address needs: a web address with a host, in at most 2000 characters.
 pub fn valid_stream_url(raw: &str) -> bool {
-    url::Url::parse(raw.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty())) && raw.len() <= 2000
+    url::Url::parse(raw.trim()).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()))
+        && raw.len() <= 2000
 }
 
 /// "1:02:03", "62:03" and "3723" are all 3723 seconds; what isn't a time is 0.

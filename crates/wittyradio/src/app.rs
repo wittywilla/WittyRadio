@@ -173,7 +173,8 @@ impl App {
 
     /// The server took a library away: so goes what the module kept for it.
     pub fn forget_library(&self, id: &str) {
-        let gone: Vec<(i64, String)> = self.store.read(|s| s.podcasts.iter().filter(|p| p.library == id).map(|p| (p.id, p.title.clone())).collect());
+        let gone: Vec<(i64, String)> =
+            self.store.read(|s| s.podcasts.iter().filter(|p| p.library == id).map(|p| (p.id, p.title.clone())).collect());
         for (p, title) in gone {
             self.store.drop_episodes(p);
             drop(std::fs::remove_dir_all(self.store.downloads(&title)));
@@ -187,7 +188,9 @@ impl App {
 
     /// Says whether a library keeps downloaded episodes.
     pub fn set_read_only(&self, id: &str, read_only: bool) -> Res<()> {
-        self.store.with(|s| s.libraries.iter_mut().find(|l| l.id == id).map(|l| l.read_only = read_only)).ok_or_else(|| Fail::new(404, "not found"))
+        self.store
+            .with(|s| s.libraries.iter_mut().find(|l| l.id == id).map(|l| l.read_only = read_only))
+            .ok_or_else(|| Fail::new(404, "not found"))
     }
 
     /// Puts a library's items on the server again.
@@ -209,7 +212,9 @@ impl App {
     }
 
     fn library_of_kind(&self, id: &str, kind: &str) -> Res<Lib> {
-        self.store.read(|s| s.library(id).filter(|l| l.kind == kind).cloned()).ok_or_else(|| bad(if kind == PODCASTS { "choose a podcasts library" } else { "choose a radio library" }))
+        self.store
+            .read(|s| s.library(id).filter(|l| l.kind == kind).cloned())
+            .ok_or_else(|| bad(if kind == PODCASTS { "choose a podcasts library" } else { "choose a radio library" }))
     }
 
     // -----------------------------------------------------------------------
@@ -227,7 +232,14 @@ impl App {
             }
             s.next += 1;
             let id = s.next;
-            s.podcasts.push(Podcast { id, library: library.to_owned(), url: url.clone(), title: feed.title.clone(), added: now(), ..Podcast::default() });
+            s.podcasts.push(Podcast {
+                id,
+                library: library.to_owned(),
+                url: url.clone(),
+                title: feed.title.clone(),
+                added: now(),
+                ..Podcast::default()
+            });
             Some(id)
         });
         let id = made.ok_or_else(|| bad("you already follow this podcast"))?;
@@ -312,7 +324,8 @@ impl App {
 
     /// Reads every feed again (run periodically). One that fails doesn't keep the others waiting.
     pub async fn refresh_podcasts(&self, host: &HostClient) -> usize {
-        let all: Vec<(i64, String)> = self.store.read(|s| s.podcasts.iter().filter(|p| !p.unfollowed).map(|p| (p.id, p.title.clone())).collect());
+        let all: Vec<(i64, String)> =
+            self.store.read(|s| s.podcasts.iter().filter(|p| !p.unfollowed).map(|p| (p.id, p.title.clone())).collect());
         let mut failed = 0;
         for (id, title) in all {
             if let Err(e) = self.refresh_podcast(host, id).await {
@@ -377,9 +390,13 @@ impl App {
         if room(&probe) < keep {
             return Err(Fail::new(507, "the disk is nearly full"));
         }
-        let saved = tokio::time::timeout(MAX_DOWNLOAD_TIME, self.fetch_to(&e, &dir, keep)).await.map_err(|_| Fail::new(502, "the download took too long"))??;
+        let saved = tokio::time::timeout(MAX_DOWNLOAD_TIME, self.fetch_to(&e, &dir, keep))
+            .await
+            .map_err(|_| Fail::new(502, "the download took too long"))??;
         let (file, size) = saved;
-        let rel = file.strip_prefix(self.store.dir()).map_or_else(|_| file.to_string_lossy().into_owned(), |r| r.to_string_lossy().replace('\\', "/"));
+        let rel = file
+            .strip_prefix(self.store.dir())
+            .map_or_else(|_| file.to_string_lossy().into_owned(), |r| r.to_string_lossy().replace('\\', "/"));
         let mut eps = self.store.episodes(podcast);
         if let Some(x) = eps.iter_mut().find(|x| x.hash == hash) {
             x.file = rel;
@@ -391,7 +408,8 @@ impl App {
 
     async fn fetch_to(&self, e: &Episode, dir: &Path, keep: u64) -> Res<(PathBuf, u64)> {
         use tokio::io::AsyncWriteExt;
-        let mut res = self.client.get(&e.enclosure, &[("User-Agent", feed::USER_AGENT)]).await.map_err(|err| Fail::new(502, err.to_string()))?;
+        let mut res =
+            self.client.get(&e.enclosure, &[("User-Agent", feed::USER_AGENT)]).await.map_err(|err| Fail::new(502, err.to_string()))?;
         if res.status != 200 {
             return Err(Fail::new(502, format!("download failed: {}", res.status)));
         }
@@ -542,14 +560,22 @@ impl App {
     }
 
     /// Searches the directory, saying which stations a library already has.
-    pub async fn directory_search(&self, settings: &Settings, q: directory::Query, library: &str) -> Res<Vec<(directory::DirStation, bool)>> {
+    pub async fn directory_search(
+        &self,
+        settings: &Settings,
+        q: directory::Query,
+        library: &str,
+    ) -> Res<Vec<(directory::DirStation, bool)>> {
         Self::need_directory(settings)?;
         let found = self.directory.search(q).await?;
         let have = self.store.read(|s| s.radio_addresses(library));
-        Ok(found.into_iter().map(|d| {
-            let added = have.contains(&d.id) || have.contains(&d.url);
-            (d, added)
-        }).collect())
+        Ok(found
+            .into_iter()
+            .map(|d| {
+                let added = have.contains(&d.id) || have.contains(&d.url);
+                (d, added)
+            })
+            .collect())
     }
 
     /// What the directory can be browsed by.
@@ -576,7 +602,8 @@ impl App {
     /// sent only when it can't be someone's private one: a query string or sign-in in it may be a key.
     pub async fn look_up(&self, host: &HostClient, settings: &Settings, id: i64) -> Res<()> {
         Self::need_directory(settings)?;
-        let (url, library) = self.store.read(|s| s.station(id).map(|x| (x.url.clone(), x.library.clone()))).ok_or_else(|| Fail::new(404, "not found"))?;
+        let (url, library) =
+            self.store.read(|s| s.station(id).map(|x| (x.url.clone(), x.library.clone()))).ok_or_else(|| Fail::new(404, "not found"))?;
         let parsed = url::Url::parse(&url).map_err(|_| bad("this station's address can't be used"))?;
         if !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some() {
             return Err(bad("this station's address may hold a private key, so it isn't sent to the directory"));

@@ -76,7 +76,10 @@ pub const NAMES: [&str; 14] = [
 pub type Row = BTreeMap<String, Value>;
 
 fn row(id: &str, title: &str, subtitle: &str, icon: &str) -> Row {
-    let mut r: Row = [("id", json!(id)), ("kind", json!("view")), ("title", json!(title)), ("icon", json!(icon))].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+    let mut r: Row = [("id", json!(id)), ("kind", json!("view")), ("title", json!(title)), ("icon", json!(icon))]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect();
     if !subtitle.is_empty() {
         r.insert("subtitle".into(), json!(subtitle));
     }
@@ -187,11 +190,7 @@ fn directory_row(d: &DirStation, added: bool) -> Row {
         bits.push(format!("{} kbit/s", d.bitrate));
     }
     let r = row(&d.id, &d.name, &bits.join(", "), "radio");
-    if added {
-        trailing(r, "Added")
-    } else {
-        command(trailing(r, "Add"), "wittyradio:directory.add", &d.id, "", &[])
-    }
+    if added { trailing(r, "Added") } else { command(trailing(r, "Add"), "wittyradio:directory.add", &d.id, "", &[]) }
 }
 
 impl App {
@@ -226,7 +225,7 @@ impl App {
         match name {
             PODCASTS => self.podcast_rows(who, h).await,
             EPISODES => self.episode_rows(who, h, req).await,
-            STATIONS => self.visible_stations(who, h).await.iter().map(|s| station_row(s)).collect(),
+            STATIONS => self.visible_stations(who, h).await.iter().map(station_row).collect(),
             STATION => self.station_rows(who, h, req).await,
             DIRECTORY if who.admin => self.directory_rows(set, req).await,
             FACETS if who.admin => self.facet_rows(set).await,
@@ -253,8 +252,20 @@ impl App {
             SHOW_FORM if who.admin => self.show_form(req),
             SHOW if who.admin => match param(req, "podcast").parse::<i64>() {
                 Ok(id) if self.store.read(|s| s.podcast(id).is_some()) => vec![
-                    command(row("refresh", "Read it again", "Look for new episodes now.", "history"), "wittyradio:feed.refresh", &id.to_string(), "", &[]),
-                    command(row("stop", "Stop following", "Downloaded episodes stay.", "close"), "wittyradio:feed.unsubscribe", &id.to_string(), "Stop following this show?", &[]),
+                    command(
+                        row("refresh", "Read it again", "Look for new episodes now.", "history"),
+                        "wittyradio:feed.refresh",
+                        &id.to_string(),
+                        "",
+                        &[],
+                    ),
+                    command(
+                        row("stop", "Stop following", "Downloaded episodes stay.", "close"),
+                        "wittyradio:feed.unsubscribe",
+                        &id.to_string(),
+                        "Stop following this show?",
+                        &[],
+                    ),
                 ],
                 _ => Vec::new(),
             },
@@ -316,7 +327,9 @@ impl App {
         if n.live && !n.title.is_empty() {
             out.push(row("now", "Playing now", &n.title, "music"));
         }
-        for (k, label, v) in [("country", "Country", s.country.clone()), ("language", "Language", s.language.clone()), ("codec", "Codec", s.codec.clone())] {
+        for (k, label, v) in
+            [("country", "Country", s.country.clone()), ("language", "Language", s.language.clone()), ("codec", "Codec", s.codec.clone())]
+        {
             if !v.is_empty() {
                 out.push(trailing(row(k, label, "", "info"), &v));
             }
@@ -325,8 +338,20 @@ impl App {
             out.push(trailing(row("bitrate", "Bitrate", "", "info"), &format!("{} kbit/s", s.bitrate)));
         }
         if who.admin {
-            out.push(command(row("check", "Check it now", "Try the stream and record how it is.", "history"), "wittyradio:station.check", &sid, "", &[]));
-            out.push(command(row("lookup", "Look it up in the directory", "Fill in what the directory knows.", "search"), "wittyradio:station.lookup", &sid, "", &[]));
+            out.push(command(
+                row("check", "Check it now", "Try the stream and record how it is.", "history"),
+                "wittyradio:station.check",
+                &sid,
+                "",
+                &[],
+            ));
+            out.push(command(
+                row("lookup", "Look it up in the directory", "Fill in what the directory knows.", "search"),
+                "wittyradio:station.lookup",
+                &sid,
+                "",
+                &[],
+            ));
             out.push(command(row("remove", "Remove it", "", "close"), "wittyradio:station.remove", &sid, "Remove this station?", &[]));
         }
         out
@@ -365,13 +390,24 @@ impl App {
         self.store.read(|s| {
             s.libraries
                 .iter()
-                .map(|l| {
-                    let r = trailing(row(&l.id, &l.name, &l.kind, if l.kind == "radio" { "radio" } else { "podcast" }), if l.read_only { "Read-only" } else { "" });
-                    if l.kind == "podcasts" {
+                .flat_map(|l| {
+                    let r = trailing(
+                        row(&l.id, &l.name, &l.kind, if l.kind == "radio" { "radio" } else { "podcast" }),
+                        if l.read_only { "Read-only" } else { "" },
+                    );
+                    let first = if l.kind == "podcasts" {
                         command(r, "wittyradio:library.readonly", &l.id, "", &[("readOnly", json!(!l.read_only))])
                     } else {
                         r
-                    }
+                    };
+                    let gone = command(
+                        row(&format!("remove-{}", l.id), &format!("Remove {}", l.name), "With every show or station in it.", "close"),
+                        "wittyradio:library.remove",
+                        &l.id,
+                        "Remove this library and everything in it?",
+                        &[],
+                    );
+                    [first, gone]
                 })
                 .collect()
         })
@@ -380,7 +416,13 @@ impl App {
     fn show_form(&self, req: &SourceRequest) -> Vec<Row> {
         let Ok(id) = param(req, "podcast").parse::<i64>() else { return Vec::new() };
         let Some(p) = self.store.read(|s| s.podcast(id).cloned()) else { return Vec::new() };
-        vec![field("autoDownload", "Keep the newest episodes", "How many of the newest episodes are downloaded, 0 to 50; 0 only streams.", "download", &p.auto_download.to_string())]
+        vec![field(
+            "autoDownload",
+            "Keep the newest episodes",
+            "How many of the newest episodes are downloaded, 0 to 50; 0 only streams.",
+            "download",
+            &p.auto_download.to_string(),
+        )]
     }
 }
 

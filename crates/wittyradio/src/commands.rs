@@ -19,8 +19,9 @@ use witty::{
 };
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 15] = [
     "library.add",
+    "library.remove",
     "library.readonly",
     "feed.subscribe",
     "feed.update",
@@ -93,6 +94,7 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Comman
             };
             field(a.add_library(host, &text(&q, "name"), kind).await, "name")
         }
+        "library.remove" => field(a.remove_library(host, &item).await, "item"),
         "library.readonly" => {
             let on = q.params.get("readOnly").and_then(Value::as_bool).unwrap_or(true);
             field(a.set_read_only(&item, on), "readOnly")

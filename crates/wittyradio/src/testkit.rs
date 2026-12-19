@@ -136,7 +136,8 @@ async fn answer(State(f): State<Arc<FakeDirectory>>, uri: Uri, headers: HeaderMa
         "/json/stations/byuuid" => {
             f.by_uuid.fetch_add(1, Ordering::SeqCst);
             let all = f.stations.lock().unwrap();
-            let out: Vec<Value> = q.get("uuids").map(String::as_str).unwrap_or("").split(',').filter_map(|id| all.get(id).cloned()).collect();
+            let out: Vec<Value> =
+                q.get("uuids").map(String::as_str).unwrap_or("").split(',').filter_map(|id| all.get(id).cloned()).collect();
             json_answer(&Value::Array(out))
         }
         "/json/stations/byurl" => {
@@ -169,7 +170,9 @@ impl FakeDirectory {
             by_uuid: AtomicUsize::new(0),
             clicks: AtomicUsize::new(0),
             bad_agent: AtomicBool::new(false),
-            stations: Mutex::new([(DIR_A.to_owned(), good_station(DIR_A, "Alpha")), (DIR_B.to_owned(), good_station(DIR_B, "Bravo"))].into()),
+            stations: Mutex::new(
+                [(DIR_A.to_owned(), good_station(DIR_A, "Alpha")), (DIR_B.to_owned(), good_station(DIR_B, "Bravo"))].into(),
+            ),
             last_query: Mutex::new(String::new()),
         });
         let app = Router::new().fallback(answer).with_state(me.clone());
