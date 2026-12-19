@@ -59,7 +59,13 @@ pub struct Tuning {
 
 impl Default for Tuning {
     fn default() -> Self {
-        Self { fail_gap: 600, pause: Duration::from_secs(3), times: Times::default(), keep_free: KEEP_FREE, search: crate::podcast_search::Where::default() }
+        Self {
+            fail_gap: 600,
+            pause: Duration::from_secs(3),
+            times: Times::default(),
+            keep_free: KEEP_FREE,
+            search: crate::podcast_search::Where::default(),
+        }
     }
 }
 
@@ -679,7 +685,14 @@ impl App {
     /// Looks for a show to follow, with the keys of the open index when an administrator gave them.
     pub async fn find_shows(&self, words: &str, keys: Option<(&str, &str)>) -> Res<Vec<(crate::podcast_search::Hit, bool)>> {
         let found = crate::podcast_search::search(&self.client, self.tuning.search, words, keys, now()).await?;
-        let followed: Vec<String> = self.store.read(|s| s.podcasts.iter().filter(|p| !p.unfollowed).map(|p| p.url.trim().to_ascii_lowercase()).collect());
-        Ok(found.into_iter().map(|h| { let on = followed.contains(&h.feed.trim().to_ascii_lowercase()); (h, on) }).collect())
+        let followed: Vec<String> =
+            self.store.read(|s| s.podcasts.iter().filter(|p| !p.unfollowed).map(|p| p.url.trim().to_ascii_lowercase()).collect());
+        Ok(found
+            .into_iter()
+            .map(|h| {
+                let on = followed.contains(&h.feed.trim().to_ascii_lowercase());
+                (h, on)
+            })
+            .collect())
     }
 }

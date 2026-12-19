@@ -306,7 +306,12 @@ pub async fn note_play(host: &HostClient, item: &str, person: i64) {
 pub async fn last_played(me: &HostClient, person: i64, ids: &[String]) -> HashMap<String, i64> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(500) {
-        let q = ListItemsParams { ids: Some(chunk.join(",")), limit: Some(500), watched_by: Some(person.to_string()), ..ListItemsParams::default() };
+        let q = ListItemsParams {
+            ids: Some(chunk.join(",")),
+            limit: Some(500),
+            watched_by: Some(person.to_string()),
+            ..ListItemsParams::default()
+        };
         if let Ok(page) = me.list_items(&q).await {
             for i in page.items {
                 if let Some(at) = i.watched.iter().find(|w| w.person == person).and_then(|w| w.at) {

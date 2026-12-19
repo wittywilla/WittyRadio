@@ -100,7 +100,13 @@ fn hit(title: &str, author: &str, feed: &str, image: &str, genre: &str) -> Optio
         return None;
     }
     let title = clean(title, 200);
-    Some(Hit { title: if title.is_empty() { "Untitled".into() } else { title }, author: clean(author, 120), feed: feed.to_owned(), image: web_url(image), genre: clean(genre, 60) })
+    Some(Hit {
+        title: if title.is_empty() { "Untitled".into() } else { title },
+        author: clean(author, 120),
+        feed: feed.to_owned(),
+        image: web_url(image),
+        genre: clean(genre, 60),
+    })
 }
 
 /// What stands for a feed whatever its spelling.
@@ -126,9 +132,14 @@ fn encode(s: &str) -> String {
 }
 
 async fn from_directory(client: &Client, base: &str, words: &str) -> Result<Vec<Hit>, Fail> {
-    let body = ask(client, &format!("{base}?media=podcast&entity=podcast&limit={LIMIT}&term={}", encode(words)), &[("User-Agent", AGENT)]).await?;
+    let body =
+        ask(client, &format!("{base}?media=podcast&entity=podcast&limit={LIMIT}&term={}", encode(words)), &[("User-Agent", AGENT)]).await?;
     let a: DirAnswer = serde_json::from_slice(&body).map_err(|_| Fail::new(502, "unexpected answer from the podcast directory"))?;
-    Ok(a.results.iter().filter_map(|x| hit(&x.collection_name, &x.artist_name, &x.feed_url, &x.artwork_url600, &x.primary_genre_name)).take(LIMIT).collect())
+    Ok(a.results
+        .iter()
+        .filter_map(|x| hit(&x.collection_name, &x.artist_name, &x.feed_url, &x.artwork_url600, &x.primary_genre_name))
+        .take(LIMIT)
+        .collect())
 }
 
 /// The headers the open index asks for: the key, the time, and a SHA-1 over key, secret and time.
@@ -144,8 +155,7 @@ async fn from_index(client: &Client, base: &str, words: &str, key: &str, secret:
     let pairs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let body = ask(client, &format!("{base}?q={}&max={LIMIT}", encode(words)), &pairs).await?;
     let a: IndexAnswer = serde_json::from_slice(&body).map_err(|_| Fail::new(502, "unexpected answer from the podcast directory"))?;
-    Ok(a
-        .feeds
+    Ok(a.feeds
         .iter()
         .filter_map(|x| {
             let genre = x.categories.as_ref().and_then(|c| c.values().next()).cloned().unwrap_or_default();
@@ -251,7 +261,12 @@ mod tests {
         let w = Where { directory: leak(at, "/search"), index: "http://unused.example/" };
         let hits = search(&client, w, "made up", None, 1).await.unwrap();
         assert_eq!(hits.len(), LIMIT, "more than the limit");
-        assert_eq!((hits[0].title.as_str(), hits[0].author.as_str(), hits[0].genre.as_str()), ("Made-Up Hour", "Nobody", "Comedy"), "{:?}", hits[0]);
+        assert_eq!(
+            (hits[0].title.as_str(), hits[0].author.as_str(), hits[0].genre.as_str()),
+            ("Made-Up Hour", "Nobody", "Comedy"),
+            "{:?}",
+            hits[0]
+        );
         assert!(hits.iter().all(|h| !h.feed.starts_with("file:") && h.title != "No Feed" && h.title != "A File"));
         assert_eq!(hits.iter().find(|h| h.title == "Script Art").unwrap().image, "", "a picture that isn't the web");
         // Too short to search: nothing is asked.

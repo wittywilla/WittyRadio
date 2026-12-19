@@ -720,7 +720,9 @@ async fn what_a_person_last_played_is_theirs_alone() {
     let lib = radio(&r).await;
     let (id, _) = station(&r, &lib, "One", &format!("http://{st}/audio")).await;
     let (other, _) = station(&r, &lib, "Two", &format!("http://{st}/audio?two")).await;
-    let last = |v: Vec<sources::StationView>, id: i64| serde_json::to_value(&v).unwrap().as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().get("lastPlayed").cloned();
+    let last = |v: Vec<sources::StationView>, id: i64| {
+        serde_json::to_value(&v).unwrap().as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().get("lastPlayed").cloned()
+    };
     assert_eq!(last(r.app.station_views(&person(), &r.admin).await, id), None, "nothing played yet");
     body(relay::station_stream(&r.app, 2, &r.admin, id, None).await.unwrap()).await;
     assert!(last(r.app.station_views(&person(), &r.admin).await, id).is_some_and(|t| t.as_i64().unwrap() > 0), "the play wasn't noted");

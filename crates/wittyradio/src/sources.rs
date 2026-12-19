@@ -378,7 +378,8 @@ impl App {
             Ok(found) => found
                 .into_iter()
                 .map(|(h, on)| {
-                    let sub = [h.author.as_str(), h.genre.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
+                    let sub =
+                        [h.author.as_str(), h.genre.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
                     let r = row(&h.feed, &h.title, &sub, "podcast");
                     if on {
                         trailing(r, "Followed")
