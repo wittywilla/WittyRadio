@@ -678,8 +678,11 @@ mod tests {
         let m = s.station(id).unwrap().status(T0 + 300);
         assert!(m.status != "ok" && !m.reason.is_empty());
         // An address that is already another station isn't taken.
-        let other =
-            s.save_directory_station("L", &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true), T0 + 400);
+        let other = s.save_directory_station(
+            "L",
+            &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true),
+            T0 + 400,
+        );
         s.radio_result(other, Some(&StationError::NotAudio), T0 + 400, 600);
         s.apply_directory_refresh(
             other,
