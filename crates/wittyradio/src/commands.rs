@@ -10,7 +10,7 @@ use crate::{
     fail::Fail,
     library::{PODCASTS, RADIO},
     routes::{admin_gate, settings_of},
-    sources::PAGE_DIRECTORY,
+    sources::{PAGE_DIRECTORY, PAGE_FIND_SHOW},
 };
 use serde_json::{Value, json};
 use witty::{
@@ -19,7 +19,7 @@ use witty::{
 };
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 15] = [
+pub const NAMES: [&str; 16] = [
     "library.add",
     "library.remove",
     "library.readonly",
@@ -35,6 +35,7 @@ pub const NAMES: [&str; 15] = [
     "station.lookup",
     "directory.add",
     "directory.search",
+    "podcast.search",
 ];
 
 /// The Answer for an object: what an app is told.
@@ -142,6 +143,14 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Comman
             }
             let escaped: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
             Ok(answer(json!({"go": format!("/page/{PAGE_DIRECTORY}?name={escaped}")})))
+        }
+        "podcast.search" => {
+            let words = text(&q, "q");
+            if words.chars().count() < crate::podcast_search::MIN_WORDS {
+                return Ok(errors("q", "Type at least two letters."));
+            }
+            let escaped: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
+            Ok(answer(json!({"go": format!("/page/{PAGE_FIND_SHOW}?name={escaped}")})))
         }
         other => Err(Problem::not_answered(&format!("the command {other}"))),
     }

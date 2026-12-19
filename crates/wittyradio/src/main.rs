@@ -13,6 +13,7 @@ mod icy;
 mod library;
 mod net;
 mod playlist;
+mod podcast_search;
 mod relay;
 mod routes;
 mod settings;

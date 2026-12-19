@@ -62,6 +62,17 @@ pub async fn settings_of(cx: &Cx) -> Settings {
     }
 }
 
+/// The key and secret an administrator gave the open podcast index, when both are there.
+async fn podcast_keys(cx: &Cx, admin: bool) -> Option<(String, String)> {
+    if !admin {
+        return None;
+    }
+    let host = cx.host_as_module();
+    let key = host.get_secret("podcastIndexKey").await.ok()?.value;
+    let secret = host.get_secret("podcastIndexSecret").await.ok()?.value;
+    (!key.is_empty() && !secret.is_empty()).then_some((key, secret))
+}
+
 /// The host, as the module and as the person.
 pub fn hosts_of(cx: &Cx) -> Hosts {
     Hosts { module: cx.host_as_module().clone(), me: cx.host().clone() }
@@ -152,7 +163,12 @@ pub async fn source(cx: Cx, name: &'static str, req: SourceRequest) -> Result<So
     let Some(who) = cx.person().map(Who::of) else { return Ok(SourceAnswer::default()) };
     let a = app().map_err(|f| f.problem())?;
     let h = hosts_of(&cx);
-    let rows = a.rows(&who, &settings_of(&cx).await, &h, name, &req).await;
+    let rows = if name == sources::PODCAST_SEARCH {
+        let keys = podcast_keys(&cx, who.admin).await;
+        a.podcast_search_rows(&who, keys, &req).await
+    } else {
+        a.rows(&who, &settings_of(&cx).await, &h, name, &req).await
+    };
     Ok(sources::page(&req, rows))
 }
 

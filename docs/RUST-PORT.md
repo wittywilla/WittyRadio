@@ -12,6 +12,10 @@ The Go podcast and radio code of the server is gone from the server. The module 
 - No mutating HTTP route: every change is a `wittyradio:<op>` command that answers 200 with an Answer, and fields that are wrong come back as `errors`.
 - Crates: `rss` reads feeds, `m3u8-rs` only checks in tests that a rewritten playlist still parses (a playlist that must keep titles, limits and hostile input is rewritten by hand in `hls.rs`, and `playlist.rs` reads M3U and PLS by hand because no crate keeps titles and limits and survives hostile text), `hyper` + `hyper-util` + `tokio-rustls` with the ring provider and `webpki-roots` are the client (a client that dials only addresses the module has checked cannot be a high-level one), `if-addrs` lists this machine's networks, `html-escape` and `unicode-general-category` clean text, `chrono` reads dates, `fs4` reads the free space, `aes-gcm`, `hmac`, `sha2`, `base64` and `getrandom` seal HLS addresses and name episodes, `percent-encoding` and `url` read addresses.
 
+## Decisions on podcast search
+
+Podcast search uses the podcast directory Go used, named only in one constant (`DEFAULT_DIRECTORY` in `podcast_search.rs`), as a functional endpoint; there is an optional second directory, the open podcast index, with an administrator's key and secret (settings `podcastIndexKey` and `podcastIndexSecret`, secrets read through the `secrets` capability; a secret's value is never sent to an app). With both keys a search asks both and merges the answers, one entry for a feed. A request to the index is signed as it requires: headers `X-Auth-Key`, `X-Auth-Date` and `Authorization`, the SHA-1 in hex of key, secret and date. Search is for administrators, goes through the safe client, answers at most 2 MB in 15 seconds, and entries are cleaned and limited to 15 a directory; each result row offers Follow. Tests: `podcast_search::tests::the_podcast_directory_is_asked_cleaned_and_limited`, `podcast_search::tests::an_answer_too_big_or_too_wrong_or_too_slow_is_refused`, `podcast_search::tests::the_open_index_is_signed_and_merged_without_duplicates`, `podcast_search::tests::the_index_signature_is_a_sha1_in_hex`, `tests::podcast_search_is_for_administrators_and_offers_follow`.
+
 ## SDK gaps
 
 - `network` with `any` also lets a module reach the home network, so "internet only" is the module's own check. Through the host's proxy the resolved address is hidden, so a name that resolves to a private address cannot be refused there (LIB-083 and LIB-087 are fully enforced on the direct path and in every test; behind the proxy only literal addresses and the shape of a name are judged).
@@ -22,7 +26,6 @@ The Go podcast and radio code of the server is gone from the server. The module 
 - A sandboxed module cannot ask for DNS SRV records, so the directory's server list is the one fixed name the Go code falls back to.
 - Favourites: the SDK has no call to read or set an item's reaction (Go's `PUT /api/items/{id}/reaction`), so a favourite station cannot be shown or set from the module. Last played works: the module records a play with `put_history` (`history.write`) and reads the caller's own with `watchedBy` (`history.read`); `tests::what_a_person_last_played_is_theirs_alone`. `TestRadioFavouritesAndRecent` is therefore half ported.
 - `TestServersComeFromItsOwnDomainOnly` is not ported: a sandboxed module cannot ask for SRV records, so the directory's servers are the one fixed name and no test of the domain applies.
-- The Go podcast search used a company's directory and host; it is not carried over (it is not among the LIB rows).
 
 ## Rows
 

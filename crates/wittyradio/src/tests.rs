@@ -601,6 +601,44 @@ async fn a_library_removed_on_the_server_takes_its_shows_and_stations() {
     assert_eq!(r.world.lock().unwrap().libraries.len(), 1, "only the library that went on its own is left on the server");
 }
 
+#[tokio::test]
+async fn podcast_search_is_for_administrators_and_offers_follow() {
+    let feeds = shows(off()).await;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let a = asked.clone();
+    let url = format!("http://{feeds}/story.xml");
+    let u2 = url.clone();
+    let directory = serve(Router::new().fallback(move || {
+        let (a, url) = (a.clone(), u2.clone());
+        async move {
+            a.fetch_add(1, Ordering::SeqCst);
+            audio(json!({"results": [{"collectionName": "Story Time", "artistName": "Someone", "feedUrl": url}, {"collectionName": "New One", "feedUrl": "https://new.example/feed"}]}).to_string().leak().as_bytes(), "application/json")
+        }
+    }))
+    .await;
+    let here: &'static str = Box::leak(format!("http://{directory}/search").into_boxed_str());
+    let tuning = Tuning { search: crate::podcast_search::Where { directory: here, index: "http://unused.example/" }, ..quick() };
+    let r = setup(&[feeds, directory], tuning).await;
+    let lib = podcasts(&r).await;
+    r.app.subscribe(&r.admin.module, &lib, &url).await.unwrap();
+    let ask = asked_q("story");
+    // Nobody but an administrator reaches it, and nothing is sent for them.
+    assert!(r.app.podcast_search_rows(&person(), None, &ask).await.is_empty());
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert!(r.app.podcast_search_rows(&admin(), None, &asked_q("")).await.is_empty());
+    let rows = r.app.podcast_search_rows(&admin(), None, &ask).await;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let followed = rows.iter().find(|x| x["title"] == "Story Time").unwrap();
+    assert_eq!((followed["trailing"].clone(), followed.get("action").is_some()), (json!("Followed"), false));
+    let new = rows.iter().find(|x| x["title"] == "New One").unwrap();
+    assert_eq!(new["action"]["op"], "wittyradio:feed.subscribe");
+    assert_eq!(new["action"]["params"]["url"], "https://new.example/feed");
+}
+
+fn asked_q(q: &str) -> SourceRequest {
+    asked(&[("q", json!(q))])
+}
+
 // ---------------------------------------------------------------------------
 // LIB-083, LIB-087: the safe client, and reading a stream
 // ---------------------------------------------------------------------------

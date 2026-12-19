@@ -47,15 +47,22 @@ pub const SHOW: &str = "wittyradio.show";
 /// The controls that change how one show is kept.
 pub const SHOW_FORM: &str = "wittyradio.showForm";
 
+/// Shows found in the podcast directory.
+pub const PODCAST_SEARCH: &str = "wittyradio.podcastSearch";
+/// The control that searches for a show.
+pub const SHOW_SEARCH_FORM: &str = "wittyradio.showSearchForm";
+
 /// The page of one show.
 pub const PAGE_PODCAST: &str = "wittyradio-podcast";
+/// The page that searches for a show.
+pub const PAGE_FIND_SHOW: &str = "wittyradio-find-show";
 /// The page of one station.
 pub const PAGE_STATION: &str = "wittyradio-station";
 /// The page that searches the directory.
 pub const PAGE_DIRECTORY: &str = "wittyradio-directory";
 
 /// Every source the module gives.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 16] = [
     PODCASTS,
     EPISODES,
     STATIONS,
@@ -70,6 +77,8 @@ pub const NAMES: [&str; 14] = [
     LIBRARY_FORM,
     SHOW_FORM,
     SHOW,
+    PODCAST_SEARCH,
+    SHOW_SEARCH_FORM,
 ];
 
 /// A row.
@@ -249,6 +258,7 @@ impl App {
                 field("name", "Name", "What to call it.", "folder", ""),
                 field("kind", "Kind", "podcasts or radio", "settings", "podcasts"),
             ],
+            SHOW_SEARCH_FORM if who.admin => vec![field("q", "Search", "Words in a show's name.", "search", &param(req, "q"))],
             SHOW_FORM if who.admin => self.show_form(req),
             SHOW if who.admin => match param(req, "podcast").parse::<i64>() {
                 Ok(id) if self.store.read(|s| s.podcast(id).is_some()) => vec![
@@ -355,6 +365,30 @@ impl App {
             out.push(command(row("remove", "Remove it", "", "close"), "wittyradio:station.remove", &sid, "Remove this station?", &[]));
         }
         out
+    }
+
+    /// Shows of the podcast directory, each with Follow; administrators only.
+    pub async fn podcast_search_rows(&self, who: &Who, keys: Option<(String, String)>, req: &SourceRequest) -> Vec<Row> {
+        let words = param(req, "q");
+        if !who.admin || words.trim().is_empty() {
+            return Vec::new();
+        }
+        let keys = keys.as_ref().map(|(k, s)| (k.as_str(), s.as_str()));
+        match self.find_shows(&words, keys).await {
+            Ok(found) => found
+                .into_iter()
+                .map(|(h, on)| {
+                    let sub = [h.author.as_str(), h.genre.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
+                    let r = row(&h.feed, &h.title, &sub, "podcast");
+                    if on {
+                        trailing(r, "Followed")
+                    } else {
+                        command(trailing(r, "Follow"), "wittyradio:feed.subscribe", &h.feed, "", &[("url", json!(h.feed))])
+                    }
+                })
+                .collect(),
+            Err(e) => vec![row("error", "The podcast directory can't be searched now", &e.message, "warning")],
+        }
     }
 
     async fn directory_rows(&self, set: &Settings, req: &SourceRequest) -> Vec<Row> {

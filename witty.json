@@ -40,6 +40,10 @@
     {
       "capability": "history.read",
       "why": "Shows a person when they last played each station, and nobody else's."
+    },
+    {
+      "capability": "secrets",
+      "why": "Reads the key and secret an administrator gave the open podcast index."
     }
   ],
   "processes": {

@@ -234,6 +234,45 @@
           "required": true
         }
       ]
+    },
+    {
+      "type": "wittyradio.podcastSearch",
+      "label": "Shows found",
+      "description": "For an administrator: shows of the podcast directory (and the open index when it has keys) that match the words typed, each with Follow.",
+      "icon": "search",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Found",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words to look for",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.showSearchForm",
+      "label": "Find a show: its controls",
+      "description": "For an administrator: the control that searches for a show.",
+      "icon": "search",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Search",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words already typed"
+        }
+      ]
     }
   ],
   "commands": [
@@ -402,6 +441,19 @@
           "required": true
         }
       ]
+    },
+    {
+      "op": "wittyradio:podcast.search",
+      "label": "Search for a show",
+      "description": "Administrators: searches for a show to follow (params.q) and opens the results.",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words to look for",
+          "required": true
+        }
+      ]
     }
   ],
   "navigation": [
@@ -473,6 +525,16 @@
                 "title": "Follow a show",
                 "subtitle": "By its feed address.",
                 "to": "/page/wittyradio-subscribe"
+              }
+            },
+            {
+              "id": "findshow",
+              "component": "ListItem",
+              "props": {
+                "icon": "search",
+                "title": "Find a show",
+                "subtitle": "Search the podcast directory.",
+                "to": "/page/wittyradio-find-show"
               }
             },
             {
@@ -876,6 +938,73 @@
               }
             }
           ]
+        },
+        {
+          "id": "others",
+          "component": "Notice",
+          "props": {
+            "text": "Only administrators can change this.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-find-show",
+      "kind": "custom",
+      "title": "Find a show",
+      "icon": "search",
+      "scope": "wittyradio",
+      "description": "For an administrator: search the podcast directory and follow a show with one press. Opened with ?name=<words to look for>.",
+      "sections": [
+        {
+          "id": "search",
+          "component": "Form",
+          "props": {
+            "title": "Search",
+            "op": "wittyradio:podcast.search",
+            "submitLabel": "Search"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "search-rows",
+              "component": "List",
+              "source": {
+                "type": "wittyradio.showSearchForm",
+                "q": "$name"
+              }
+            }
+          ]
+        },
+        {
+          "id": "results",
+          "component": "List",
+          "props": {
+            "empty": "message",
+            "emptyText": "Nothing found yet. Type a name and search.",
+            "focusable": true,
+            "title": "Found"
+          },
+          "source": {
+            "type": "wittyradio.podcastSearch",
+            "q": "$name"
+          },
+          "when": {
+            "admin": true
+          }
         },
         {
           "id": "others",
