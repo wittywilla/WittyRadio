@@ -305,3 +305,15 @@ pub async fn station_of(me: &HostClient, item: &str) -> Res<i64> {
     let it = me.get_item(item, &witty::host::GetItemParams::default()).await.map_err(|_| Fail::new(404, "not found"))?;
     it.fields.get("wittyradio.station").and_then(Value::as_i64).ok_or_else(|| Fail::new(404, "not found"))
 }
+
+/// Which of these items this person may see (the server answers for them, up to 500 at a time).
+pub async fn seen_items(me: &HostClient, ids: &[String]) -> std::collections::HashSet<String> {
+    let mut seen = std::collections::HashSet::new();
+    for chunk in ids.chunks(500) {
+        let q = ListItemsParams { ids: Some(chunk.join(",")), limit: Some(500), ..ListItemsParams::default() };
+        if let Ok(page) = me.list_items(&q).await {
+            seen.extend(page.items.into_iter().map(|i| i.id));
+        }
+    }
+    seen
+}

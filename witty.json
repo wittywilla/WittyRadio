@@ -1,0 +1,107 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/module/7/manifest.json",
+  "id": "wittyradio",
+  "name": "WittyRadio",
+  "version": "0.10.0-alpha.1",
+  "publisher": "wittywilla",
+  "license": "AGPL-3.0-or-later",
+  "repo": "wittywilla/WittyRadio",
+  "status": "experimental",
+  "statusNote": "Early alpha: moved from Go to Rust for 0.10.0, so expect rough edges. Podcasts and stations are libraries of the server.",
+  "api": "7",
+  "server": ">=0.10.0-alpha",
+  "summary": "Podcasts and internet radio, as libraries of your server.",
+  "description": "docs/description.md",
+  "categories": [
+    "music"
+  ],
+  "permissions": [
+    {
+      "capability": "network",
+      "any": true,
+      "why": "Reads the feeds of the podcasts an administrator follows, downloads their episodes, asks the free station directory, and relays stations. It only reaches the internet, never this network, and the server's owner chooses which networks it may reach."
+    },
+    {
+      "capability": "data",
+      "why": "Keeps the shows followed, the stations, how they are doing, and downloaded episodes in its own folder."
+    },
+    {
+      "capability": "library.read",
+      "why": "Sees which episodes and stations a person may see, so a show or a station with nothing for them stays hidden."
+    },
+    {
+      "capability": "library.write",
+      "why": "Keeps a library of episodes for the shows followed and a library of stations, with their pictures."
+    }
+  ],
+  "processes": {
+    "main": {
+      "run": "on-demand",
+      "idleStop": "2m",
+      "limits": {
+        "memory": "48MB",
+        "cpu": 0.5
+      }
+    }
+  },
+  "build": {
+    "main": {
+      "kind": "rust",
+      "main": "wittyradio"
+    }
+  },
+  "routes": "api.json",
+  "settings": "settings.json",
+  "ui": {
+    "documents": [
+      "screens.json"
+    ]
+  },
+  "data": {
+    "uninstall": "ask"
+  },
+  "events": {
+    "subscribe": [
+      {
+        "type": "library.removed",
+        "wake": true
+      }
+    ]
+  },
+  "declares": {
+    "libraryKinds": [
+      {
+        "id": "podcasts",
+        "label": "Podcasts",
+        "icon": "podcast"
+      },
+      {
+        "id": "radio",
+        "label": "Radio",
+        "icon": "radio"
+      }
+    ]
+  },
+  "extends": {
+    "jobs": [
+      {
+        "id": "podcasts-refresh",
+        "label": "Read the podcasts' feeds",
+        "process": "main",
+        "every": "2h",
+        "atStart": true,
+        "timeout": "10m",
+        "byHand": true
+      },
+      {
+        "id": "radio-refresh",
+        "label": "Refresh the stations' details and check them",
+        "process": "main",
+        "every": "6h",
+        "atStart": true,
+        "timeout": "30m",
+        "byHand": true
+      }
+    ]
+  }
+}

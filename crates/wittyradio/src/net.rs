@@ -16,7 +16,7 @@ use hyper_util::rt::TokioIo;
 use std::{
     fmt,
     io::{self},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     pin::Pin,
     sync::{Arc, Mutex, OnceLock},
     task::{Context, Poll},
@@ -312,8 +312,11 @@ impl Client {
     fn connector(&self) -> TlsConnector {
         self.tls
             .get_or_init(|| {
+                // The ring provider's own list has no post-quantum suites; the plain one is all a station needs.
+                #[allow(deprecated)]
+                let provider = rustls::crypto::ring::default_provider();
                 let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-                let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
                     .with_safe_default_protocol_versions()
                     .expect("the default protocol versions")
                     .with_root_certificates(roots)

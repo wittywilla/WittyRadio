@@ -189,7 +189,7 @@ impl Live {
     pub fn seal(&self, id: i64, abs: &str) -> String {
         let key = self.key();
         let mut nonce = [0u8; 12];
-        let mut m = Hmac::<Sha256>::new_from_slice(key).expect("any key length");
+        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
         m.update(format!("{id}\n{abs}").as_bytes());
         nonce.copy_from_slice(&m.finalize().into_bytes()[..12]);
         let aead = Aes256Gcm::new(GenericArray::from_slice(key));

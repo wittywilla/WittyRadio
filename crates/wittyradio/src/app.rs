@@ -195,6 +195,19 @@ impl App {
         library::sync(host, &self.client, &self.store, library).await
     }
 
+    /// The library a command names, or the first of that kind, made when there is none: a person
+    /// who follows a show needn't first make a library.
+    pub async fn library_or_make(&self, host: &HostClient, kind: &str, given: &str) -> Res<String> {
+        let given = given.trim();
+        if !given.is_empty() {
+            return self.library_of_kind(given, kind).map(|l| l.id);
+        }
+        if let Some(l) = self.store.read(|s| s.libraries.iter().find(|l| l.kind == kind).cloned()) {
+            return Ok(l.id);
+        }
+        Ok(self.add_library(host, if kind == PODCASTS { "Podcasts" } else { "Radio" }, kind).await?.id)
+    }
+
     fn library_of_kind(&self, id: &str, kind: &str) -> Res<Lib> {
         self.store.read(|s| s.library(id).filter(|l| l.kind == kind).cloned()).ok_or_else(|| bad(if kind == PODCASTS { "choose a podcasts library" } else { "choose a radio library" }))
     }

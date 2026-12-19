@@ -4,6 +4,7 @@
 //! WittyRadio: podcasts and internet radio for the WittyMediaServer, as a Module API 7 module.
 
 mod app;
+mod commands;
 mod directory;
 mod fail;
 mod feed;
@@ -13,11 +14,30 @@ mod library;
 mod net;
 mod playlist;
 mod relay;
+mod routes;
 mod settings;
+mod sources;
 mod store;
 mod stream;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod tests;
 mod text;
 
-fn main() {}
+// One thread is enough for work that is mostly waiting, and it keeps the module small.
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    let src = |name: &'static str| move |cx, req| routes::source(cx, name, req);
+    let cmd = |name: &'static str| move |cx, req| commands::run(cx, name, req);
+    let job = |id: &'static str| move |cx, _run| routes::job(cx, id);
+    let m = witty::Module::new()
+        .routes(routes::router())
+        .busy(routes::busy)
+        .job("podcasts-refresh", job("podcasts-refresh"))
+        .job("radio-refresh", job("radio-refresh"))
+        .event(witty::events::LIBRARY_REMOVED, routes::library_removed)
+        .uninstall(routes::uninstall);
+    let m = sources::NAMES.into_iter().fold(m, |m, name| m.source(name, src(name)));
+    commands::NAMES.into_iter().fold(m, |m, name| m.command(name, cmd(name))).run().await
+}
