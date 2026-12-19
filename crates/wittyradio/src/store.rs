@@ -649,40 +649,42 @@ mod tests {
 
     #[test]
     fn a_station_of_the_directory_follows_it_only_when_it_stopped_answering_here() {
+        // Real times: a station heard from "at 1" would count as heard from lately.
+        const T0: i64 = 1_800_000_000;
         let mut s = State::default();
         let st = dir_station("11111111-1111-1111-1111-111111111111", "https://cdn.example/a.mp3", "https://example.com/logo.png", true);
-        let id = s.save_directory_station("L", &st, 100);
+        let id = s.save_directory_station("L", &st, T0 + 100);
         let m = s.station(id).unwrap();
         assert_eq!(
-            (m.title.as_str(), m.poster.as_str(), m.source.as_str(), m.status(100).status, m.bitrate),
+            (m.title.as_str(), m.poster.as_str(), m.source.as_str(), m.status(T0 + 100).status, m.bitrate),
             ("Alpha", "https://example.com/logo.png", SOURCE, "ok", 128)
         );
-        assert!(s.directory_due(100).is_empty(), "refreshed early");
-        assert_eq!(s.directory_due(100 + DIR_REFRESH + 1).len(), 1);
+        assert!(s.directory_due(T0 + 100).is_empty(), "refreshed early");
+        assert_eq!(s.directory_due(T0 + 100 + DIR_REFRESH + 1).len(), 1);
         // A working station's address is never changed by itself.
         let moved = dir_station(&st.id, "https://cdn.example/moved.mp3", "https://example.com/new.png", false);
-        s.apply_directory_refresh(id, &moved, 200);
+        s.apply_directory_refresh(id, &moved, T0 + 200);
         let m = s.station(id).unwrap();
         assert_eq!(
-            (m.poster.as_str(), m.url.as_str(), m.status(200).status),
+            (m.poster.as_str(), m.url.as_str(), m.status(T0 + 200).status),
             ("https://example.com/new.png", "https://cdn.example/a.mp3", "dead")
         );
         // It stops answering here and has moved: follows it.
-        s.radio_result(id, Some(&StationError::Other("gone".into())), 300, 600);
-        s.apply_directory_refresh(id, &moved, 300);
+        s.radio_result(id, Some(&StationError::Other("gone".into())), T0 + 300, 600);
+        s.apply_directory_refresh(id, &moved, T0 + 300);
         assert_eq!(s.station(id).unwrap().url, "https://cdn.example/moved.mp3");
         // Gone from the directory: noticed, not silently kept.
         s.station_mut(id).unwrap().dir_gone = true;
-        let m = s.station(id).unwrap().status(300);
+        let m = s.station(id).unwrap().status(T0 + 300);
         assert!(m.status != "ok" && !m.reason.is_empty());
         // An address that is already another station isn't taken.
         let other =
-            s.save_directory_station("L", &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true), 400);
-        s.radio_result(other, Some(&StationError::NotAudio), 400, 600);
+            s.save_directory_station("L", &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/b.mp3", "", true), T0 + 400);
+        s.radio_result(other, Some(&StationError::NotAudio), T0 + 400, 600);
         s.apply_directory_refresh(
             other,
             &dir_station("22222222-2222-2222-2222-222222222222", "https://cdn.example/moved.mp3", "", true),
-            400,
+            T0 + 400,
         );
         assert_eq!(s.station(other).unwrap().url, "https://cdn.example/b.mp3");
     }

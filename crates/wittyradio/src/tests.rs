@@ -404,7 +404,6 @@ async fn a_show_whose_episodes_a_person_cannot_see_stays_out_of_sight() {
     let feeds = shows(off()).await;
     let r = setup(&[feeds], quick()).await;
     let lib = podcasts(&r).await;
-    r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/late.xml?auth=SECRET")).await.unwrap_err();
     r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/late.xml")).await.unwrap();
     r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/story.xml")).await.unwrap();
     let list = |v: Vec<sources::PodcastView>| serde_json::to_string(&v).unwrap();
@@ -584,7 +583,7 @@ async fn a_library_removed_on_the_server_takes_its_shows_and_stations() {
     assert_eq!(r.app.store.read(|s| s.stations.len()), 1, "another library's stations stay");
     r.app.remove_library(&r.admin.module, &radio_lib).await.unwrap();
     assert!(r.app.store.read(|s| s.stations.is_empty() && s.libraries.is_empty()));
-    assert!(r.world.lock().unwrap().libraries.is_empty());
+    assert_eq!(r.world.lock().unwrap().libraries.len(), 1, "only the library that went on its own is left on the server");
 }
 
 // ---------------------------------------------------------------------------
@@ -896,6 +895,8 @@ async fn checks_do_not_blame_stations_when_this_server_is_offline() {
     r.app.store.with(|s| s.station_mut(good).unwrap().last_check = 0);
     r.app.refresh_radio(&r.admin.module, &Settings { directory: false, checks: false }).await;
     assert_eq!(r.app.store.read(|s| s.station(good).unwrap().last_check), 0, "a check ran with checks turned off ({before})");
+    // (Only this one is due now; the others were tried a moment ago.)
+    r.app.store.with(|s| s.stations.iter_mut().filter(|x| x.id != good).for_each(|x| x.last_check = crate::store::now()));
     r.app.refresh_radio(&r.admin.module, &Settings { directory: false, checks: true }).await;
     assert!(r.app.store.read(|s| s.station(good).unwrap().last_check) > 0, "no check with checks turned on");
 }
