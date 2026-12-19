@@ -162,17 +162,6 @@
               }
             }
           },
-          "206": {
-            "description": "Part of it, as asked with Range.",
-            "content": {
-              "audio/mpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
           "401": {
             "$ref": "#/components/responses/Problem"
           },
@@ -241,17 +230,6 @@
               }
             }
           },
-          "206": {
-            "description": "Part of it, as asked with Range.",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
           "401": {
             "$ref": "#/components/responses/Problem"
           },
@@ -274,7 +252,7 @@
       "get": {
         "operationId": "episodeStream",
         "summary": "Plays an episode.",
-        "description": "The downloaded file when there is one, otherwise the show's own server through this one. Range works.",
+        "description": "The downloaded file when there is one, otherwise the show's own server through this one. Range works. A Range is answered as a file does, with 206.",
         "x-witty-auth": "ticket",
         "parameters": [
           {
@@ -311,17 +289,6 @@
         "responses": {
           "200": {
             "description": "The episode's sound.",
-            "content": {
-              "audio/mpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "206": {
-            "description": "Part of it, as asked with Range.",
             "content": {
               "audio/mpeg": {
                 "schema": {

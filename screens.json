@@ -561,7 +561,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "keep-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.showForm",
@@ -624,7 +624,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "form-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.subscribeForm"
@@ -666,7 +666,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "search-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.searchForm",
@@ -790,7 +790,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "station-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.stationForm"
@@ -811,7 +811,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "playlist-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.importForm"
@@ -869,7 +869,7 @@
           },
           "children": [
             {
-              "id": "rows",
+              "id": "form-rows",
               "component": "List",
               "source": {
                 "type": "wittyradio.libraryForm"
