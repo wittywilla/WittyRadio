@@ -292,6 +292,32 @@ pub async fn seen_items(me: &HostClient, ids: &[String]) -> std::collections::Ha
     seen
 }
 
+/// Notes that a person played an item: the server keeps it as their history, which is what "last
+/// played" is. A failure is only logged; nobody's listening waits on it.
+pub async fn note_play(host: &HostClient, item: &str, person: i64) {
+    let put = host::HistoryPut { person, position: Some(0.0), done: None };
+    if let Err(e) = host.put_history(item, &put).await {
+        eprintln!("wittyradio: a play couldn't be noted: {}", e.title);
+    }
+}
+
+/// When this person last played each of these items (seconds since 1970): only theirs, and only
+/// those they have played.
+pub async fn last_played(me: &HostClient, person: i64, ids: &[String]) -> HashMap<String, i64> {
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(500) {
+        let q = ListItemsParams { ids: Some(chunk.join(",")), limit: Some(500), watched_by: Some(person.to_string()), ..ListItemsParams::default() };
+        if let Ok(page) = me.list_items(&q).await {
+            for i in page.items {
+                if let Some(at) = i.watched.iter().find(|w| w.person == person).and_then(|w| w.at) {
+                    out.insert(i.id, at.as_second());
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,30 +385,4 @@ mod tests {
         assert!(fetch_picture(&Client::new(), &format!("http://{at}/private.png")).await.is_none());
         assert_eq!(private.load(Ordering::SeqCst), 0, "reached this machine");
     }
-}
-
-/// Notes that a person played an item: the server keeps it as their history, which is what "last
-/// played" is. A failure is only logged; nobody's listening waits on it.
-pub async fn note_play(host: &HostClient, item: &str, person: i64) {
-    let put = host::HistoryPut { person, position: Some(0.0), done: None };
-    if let Err(e) = host.put_history(item, &put).await {
-        eprintln!("wittyradio: a play couldn't be noted: {}", e.title);
-    }
-}
-
-/// When this person last played each of these items (seconds since 1970): only theirs, and only
-/// those they have played.
-pub async fn last_played(me: &HostClient, person: i64, ids: &[String]) -> HashMap<String, i64> {
-    let mut out = HashMap::new();
-    for chunk in ids.chunks(500) {
-        let q = ListItemsParams { ids: Some(chunk.join(",")), limit: Some(500), watched_by: Some(person.to_string()), ..ListItemsParams::default() };
-        if let Ok(page) = me.list_items(&q).await {
-            for i in page.items {
-                if let Some(at) = i.watched.iter().find(|w| w.person == person).and_then(|w| w.at) {
-                    out.insert(i.id, at.as_second());
-                }
-            }
-        }
-    }
-    out
 }
