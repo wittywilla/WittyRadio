@@ -133,8 +133,8 @@ fn extension(url: &str, codec: &str) -> String {
 
 impl App {
     /// The state, started.
-    pub fn new(store: Store, client: Arc<Client>, directory: Arc<Directory>, tuning: Tuning) -> Arc<Self> {
-        Arc::new(Self { store, client, directory, tuning, live: Live::default(), checking: AtomicBool::new(false) })
+    pub fn new(store: Store, client: Arc<Client>, directory: Directory, tuning: Tuning) -> Arc<Self> {
+        Arc::new(Self { store, client, directory: Arc::new(directory), tuning, live: Live::default(), checking: AtomicBool::new(false) })
     }
 
     /// Whether anything is going on that nobody is waiting for.
@@ -499,7 +499,7 @@ impl App {
     /// Tries the stations given, one at a time with a pause between them. If nothing answers, the
     /// trouble is probably this server's own connection, so none of them are marked. It answers
     /// false if a round is already running.
-    pub async fn check_stations(&self, ids: &[i64], log: &dyn Fn(&str)) -> bool {
+    pub async fn check_stations(&self, ids: &[i64], log: &(dyn Fn(&str) + Sync)) -> bool {
         if self.checking.swap(true, Ordering::SeqCst) {
             return false;
         }

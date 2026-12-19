@@ -23,7 +23,6 @@ use axum::{
     body::{Body, to_bytes},
     http::{HeaderMap, StatusCode, Uri, header},
     response::Response,
-    routing::get,
 };
 use serde_json::{Value, json};
 use std::{
@@ -828,9 +827,8 @@ async fn checks_do_not_blame_stations_when_this_server_is_offline() {
     assert!(!due.contains(&good) && !due.contains(&dead), "{due:?}");
     assert!(offline.iter().all(|i| due.contains(i)));
     // Only one round at a time.
-    let first = r.app.check_stations(&[good], &|_| {});
-    let second = r.app.check_stations(&[good], &|_| {});
-    let (a, b) = tokio::join!(first, second);
+    let (log, ids) = (|_: &str| {}, [good]);
+    let (a, b) = tokio::join!(r.app.check_stations(&ids, &log), r.app.check_stations(&ids, &log));
     assert!(a ^ b || a, "at most one of two rounds ran at once: {a} {b}");
     // Checks only run in the background when they are turned on.
     let before = r.app.store.read(|s| s.station(good).unwrap().last_check);

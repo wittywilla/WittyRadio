@@ -312,3 +312,148 @@ pub async fn probe(client: &Client, raw: &str, times: &Times) -> Result<Facts, S
     .await
     .map_err(|_| StationError::Unreachable("it didn't answer in time".into()))?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::serve;
+    use axum::{
+        Router,
+        body::Body,
+        http::{Uri, header},
+        response::Response as Reply,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    fn reply(ct: &str, body: impl Into<Body>) -> Reply {
+        Reply::builder().header(header::CONTENT_TYPE, ct).body(body.into()).unwrap()
+    }
+
+    async fn rest(st: &mut StationStream) -> Vec<u8> {
+        match st.body.take() {
+            Some(mut b) => b.read_limited(1 << 20).await.unwrap().0,
+            None => Vec::new(),
+        }
+    }
+
+    /// Stations of every kind, which say where they are from where the test put them.
+    async fn kinds() -> std::net::SocketAddr {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        let base = format!("http://{at}");
+        let app = Router::new().fallback(move |uri: Uri| {
+            let base = base.clone();
+            async move {
+                match uri.path() {
+                    "/audio" => reply("audio/mpeg; charset=x", "mp3"),
+                    "/unlabelled" => reply("application/octet-stream", &b"\xff\xfbmp3"[..]),
+                    "/page" => reply("text/html", "<html>"),
+                    "/page-as-bytes" => reply("application/octet-stream", "<html><script>x</script>"),
+                    "/video" => reply("video/mp4", "mp4"),
+                    "/json" => reply("application/json", "{}"),
+                    "/a.pls" => reply("audio/x-scpls", format!("[playlist]\nNumberOfEntries=1\nFile1={base}/audio\nTitle1=A\n")),
+                    "/plain.pls" => reply("text/plain", format!("[Playlist]\nFile1={base}/audio\n")),
+                    "/a.m3u" => reply("audio/mpegurl", format!("#EXTM3U\n#EXTINF:-1,A\n{base}/audio\n")),
+                    "/relative.m3u" => reply("audio/mpegurl", "#EXTM3U\naudio\n"),
+                    "/loop.m3u" => reply("audio/mpegurl", format!("{base}/loop.m3u\n")),
+                    "/empty.pls" => reply("audio/x-scpls", "[playlist]\nNumberOfEntries=0\n"),
+                    "/huge.m3u" => reply("audio/mpegurl", "#comment line\n".repeat(300_000)),
+                    "/live.m3u8" => reply("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nseg1.aac\n"),
+                    "/bad-metaint" => Reply::builder().header(header::CONTENT_TYPE, "audio/mpeg").header("icy-metaint", "-5").body(Body::empty()).unwrap(),
+                    _ => Reply::builder().status(404).body(Body::empty()).unwrap(),
+                }
+            }
+        });
+        tokio::spawn(async move { drop(axum::serve(l, app).await) });
+        at
+    }
+
+    #[tokio::test]
+    async fn stations_of_every_kind_are_opened_or_refused() {
+        let at = kinds().await;
+        let client = Client::allowing(&[at]);
+        let times = Times::default();
+        for (path, hls, ok) in [
+            ("/audio", false, true),
+            ("/unlabelled", false, true),
+            ("/a.pls", false, true),
+            ("/plain.pls", false, true),
+            ("/a.m3u", false, true),
+            ("/relative.m3u", false, true),
+            ("/live.m3u8", true, true),
+            ("/page", false, false),
+            ("/page-as-bytes", false, false),
+            ("/video", false, false),
+            ("/json", false, false),
+            ("/loop.m3u", false, false),
+            ("/empty.pls", false, false),
+            ("/huge.m3u", false, false),
+            ("/gone", false, false),
+            ("/bad-metaint", false, false),
+        ] {
+            let opened = open(&client, &format!("http://{at}{path}"), &times).await;
+            assert_eq!(ok, opened.is_ok(), "{path}: {:?}", opened.as_ref().err());
+            let Ok(mut st) = opened else { continue };
+            assert_eq!(st.hls.is_some(), hls, "{path}: HLS");
+            if !hls {
+                assert!(rest(&mut st).await.windows(3).any(|w| w == b"mp3"), "{path}");
+            }
+        }
+        for raw in ["file:///etc/passwd", "ftp://x.example/s", "javascript:alert(1)", ""] {
+            assert!(open(&client, raw, &times).await.is_err(), "{raw} was opened");
+        }
+    }
+
+    #[tokio::test]
+    async fn redirects_and_playlists_cannot_reach_the_private_network() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h = hits.clone();
+        let inner = serve(Router::new().fallback(move || {
+            let h = h.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                reply("audio/mpeg", "secret")
+            }
+        }))
+        .await;
+        // The outer server stands in for a station on the internet: only it is let through.
+        let outer = serve(Router::new().fallback(move |uri: Uri| async move {
+            match uri.path() {
+                "/redirect" => Reply::builder().status(302).header(header::LOCATION, format!("http://{inner}/admin")).body(Body::empty()).unwrap(),
+                "/list.pls" => reply("audio/x-scpls", format!("[playlist]\nFile1=http://{inner}/admin\n")),
+                _ => reply("audio/x-mpegurl", format!("#EXTM3U\nhttp://{inner}/admin\n")),
+            }
+        }))
+        .await;
+        let client = Client::allowing(&[outer]);
+        for path in ["/redirect", "/list.pls", "/list.m3u"] {
+            assert!(open(&client, &format!("http://{outer}{path}"), &Times::default()).await.is_err(), "{path}: opened");
+            assert!(probe(&client, &format!("http://{outer}{path}"), &Times::default()).await.is_err(), "{path}: probed");
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "the private network was reached");
+    }
+
+    #[tokio::test]
+    async fn an_old_server_that_answers_icy_is_understood() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut c, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    drop(c.read(&mut buf).await);
+                    drop(c.write_all(b"ICY 200 OK\r\nicy-name:Old <b>Station</b>\r\nicy-br:128\r\nicy-genre:Rock\r\ncontent-type:audio/mpeg\r\n\r\nmp3 bytes").await);
+                });
+            }
+        });
+        let client = Client::allowing(&[at]);
+        let mut st = open(&client, &format!("http://{at}/"), &Times::default()).await.unwrap();
+        assert_eq!(rest(&mut st).await, b"mp3 bytes");
+        let f = facts_of(&st);
+        assert_eq!((f.name.as_str(), f.bitrate, f.genre.as_str(), f.codec.as_str()), ("Old Station", 128, "Rock", "MP3"), "{f:?}");
+    }
+}

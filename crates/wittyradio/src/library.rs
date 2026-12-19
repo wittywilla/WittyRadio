@@ -317,3 +317,70 @@ pub async fn seen_items(me: &HostClient, ids: &[String]) -> std::collections::Ha
     }
     seen
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::serve;
+    use axum::{
+        Router,
+        body::Body,
+        http::{Uri, header},
+        response::Response,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    fn reply(ct: &str, body: impl Into<Body>) -> Response {
+        Response::builder().header(header::CONTENT_TYPE, ct).body(body.into()).unwrap()
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_bytes_and_never_by_its_label() {
+        assert_eq!(picture_type(b"\x89PNG\r\n"), Some("image/png"));
+        assert_eq!(picture_type(b"\xff\xd8\xffxx"), Some("image/jpeg"));
+        assert_eq!(picture_type(b"GIF89a"), Some("image/gif"));
+        assert_eq!(picture_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(picture_type(&[0, 0, 1, 0, 1, 0]), Some("image/x-icon"));
+        for hostile in [&b"<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>"[..], b"<html><script>alert(1)</script>", b"", b"MZ"] {
+            assert_eq!(picture_type(hostile), None, "{hostile:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_logo_goes_through_the_same_checks_as_a_stream() {
+        let private = Arc::new(AtomicUsize::new(0));
+        let p = private.clone();
+        let at = serve(Router::new().fallback(move |uri: Uri| {
+            let p = p.clone();
+            async move {
+                match uri.path() {
+                    "/logo.svg" => reply("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>"),
+                    "/page.png" => reply("image/png", "<html><script>alert(1)</script>"),
+                    "/favicon.ico" => reply("image/vnd.microsoft.icon", [&[0u8, 0, 1, 0, 1, 0][..], &[0; 64]].concat()),
+                    "/huge.png" => reply("image/png", [&b"\x89PNG"[..], &vec![0u8; 3 << 20]].concat()),
+                    _ => {
+                        p.fetch_add(1, Ordering::SeqCst);
+                        reply("image/png", "\u{89}PNG")
+                    }
+                }
+            }
+        }))
+        .await;
+        let client = Client::allowing(&[at]);
+        for bad in ["/logo.svg", "/page.png", "/huge.png", "/missing"] {
+            assert!(fetch_picture(&client, &format!("http://{at}{bad}")).await.is_none(), "{bad}");
+        }
+        for bad in ["javascript:alert(1)", "file:///etc/passwd", "data:image/png;base64,AAAA"] {
+            assert!(fetch_picture(&client, bad).await.is_none(), "{bad}");
+        }
+        let (ct, bytes) = fetch_picture(&client, &format!("http://{at}/favicon.ico")).await.unwrap();
+        assert_eq!((ct, bytes.len()), ("image/x-icon", 70));
+        // With the real client, a logo can't lead onto this machine.
+        private.store(0, Ordering::SeqCst);
+        assert!(fetch_picture(&Client::new(), &format!("http://{at}/private.png")).await.is_none());
+        assert_eq!(private.load(Ordering::SeqCst), 0, "reached this machine");
+    }
+}
