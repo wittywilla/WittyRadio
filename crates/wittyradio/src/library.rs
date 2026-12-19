@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 WittyWilla and contributors
+
+//! What this module asks of the server about the libraries it holds: one per podcasts library and
+//! one per radio library, with an item for each episode or station. The server decides who sees
+//! them; this only keeps them as the feeds and the stations say. No item says where its audio is:
+//! a feed's or a station's address can be a password.
+
+use crate::{
+    fail::{Fail, Res},
+    net::Client,
+    store::{Episode, Podcast, State, Store, now},
+    text::cut,
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use witty::{
+    HostClient,
+    host::{LibraryEntry, LibraryNew, LibraryRename, ListItemsParams},
+};
+
+/// The kind of library of followed shows (declared in witty.json).
+pub const PODCASTS: &str = "podcasts";
+/// The kind of library of stations.
+pub const RADIO: &str = "radio";
+/// The kind of item an episode is.
+pub const EPISODE: &str = "audio";
+/// The kind of item a station is.
+pub const STATION: &str = "radio";
+/// The most items a held library may have.
+const MOST_ITEMS: usize = 20_000;
+/// The most pictures fetched in one go: more come in the next.
+const MOST_PICTURES: usize = 25;
+/// The biggest picture kept.
+const MAX_PICTURE: usize = 2 << 20;
+
+/// The module and the person it acts for, as the host knows each: what only the module may do (keep
+/// libraries) goes through `module`, and what a person may see is asked as that person through `me`.
+#[derive(Clone)]
+pub struct Hosts {
+    /// As the module itself.
+    pub module: HostClient,
+    /// As the person asking.
+    pub me: HostClient,
+}
+
+/// The path of an episode: unique in its library, and naming nothing on disk or network.
+pub fn episode_path(podcast: i64, hash: &str) -> String {
+    format!("wittyradio://episode/{podcast}/{hash}")
+}
+
+/// The path of a station.
+pub fn station_path(id: i64) -> String {
+    format!("wittyradio://station/{id}")
+}
+
+fn fields(pairs: Vec<(&str, Value)>) -> BTreeMap<String, Value> {
+    pairs.into_iter().map(|(k, v)| (format!("wittyradio.{k}"), v)).collect()
+}
+
+/// The items of a podcasts library: each episode of each show in it, newest first.
+pub fn episode_entries(state: &State, store: &Store, library: &str) -> Vec<LibraryEntry> {
+    let mut all: Vec<(String, LibraryEntry)> = Vec::new();
+    for p in state.podcasts.iter().filter(|p| p.library == library) {
+        for e in store.episodes(p.id) {
+            all.push((e.published.clone(), episode_entry(p, &e)));
+        }
+    }
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    all.into_iter().take(MOST_ITEMS).map(|(_, e)| e).collect()
+}
+
+fn episode_entry(p: &Podcast, e: &Episode) -> LibraryEntry {
+    let mut f = vec![
+        ("podcast", json!(p.id)),
+        ("hash", json!(e.hash)),
+        ("show", json!(p.title)),
+        ("author", json!(p.author)),
+        ("published", json!(e.published)),
+        ("runtime", json!(e.runtime)),
+        ("summary", json!(cut(&e.summary, 4000))),
+        ("explicit", json!(e.explicit)),
+        ("downloaded", json!(!e.file.is_empty())),
+        ("codec", json!(e.codec)),
+    ];
+    if let Some(n) = e.episode {
+        f.push(("episode", json!(n)));
+    }
+    if let Some(n) = e.season {
+        f.push(("season", json!(n)));
+    }
+    if e.explicit {
+        // Explicit episodes are hidden from Kids and Guest profiles.
+        f.push(("contentRating", json!("TV-MA")));
+    }
+    LibraryEntry {
+        path: episode_path(p.id, &e.hash),
+        kind: EPISODE.into(),
+        title: if e.title.is_empty() { "Episode".to_owned() } else { cut(&e.title, 500) },
+        tags: vec![cut(&p.title, 64)],
+        fields: fields(f),
+    }
+}
+
+/// The items of a radio library: each station, without its address.
+pub fn station_entries(state: &State, library: &str) -> Vec<LibraryEntry> {
+    let at = now();
+    state
+        .stations
+        .iter()
+        .filter(|s| s.library == library)
+        .take(MOST_ITEMS)
+        .map(|s| {
+            let st = s.status(at);
+            LibraryEntry {
+                path: station_path(s.id),
+                kind: STATION.into(),
+                title: cut(&s.title, 500),
+                tags: s.genres.iter().take(8).map(|g| cut(g, 64)).collect(),
+                fields: fields(vec![
+                    ("station", json!(s.id)),
+                    ("status", json!(st.status)),
+                    ("reason", json!(st.reason)),
+                    ("country", json!(s.country)),
+                    ("countryCode", json!(s.country_code)),
+                    ("language", json!(s.language)),
+                    ("codec", json!(s.codec)),
+                    ("bitrate", json!(s.bitrate)),
+                    ("hls", json!(s.hls)),
+                    ("homepage", json!(s.homepage)),
+                    ("overview", json!(cut(&s.overview, 1000))),
+                ]),
+            }
+        })
+        .collect()
+}
+
+/// Makes a library.
+pub async fn create(host: &HostClient, name: &str, kind: &str) -> Res<String> {
+    Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into() }).await?.id)
+}
+
+/// Renames a library.
+pub async fn rename(host: &HostClient, id: &str, name: &str) -> Res<()> {
+    host.rename_library(id, &LibraryRename { name: name.into() }).await?;
+    Ok(())
+}
+
+/// Removes a library with its items. One that is gone already is as good.
+pub async fn delete(host: &HostClient, id: &str) -> Res<()> {
+    match host.delete_library(id).await {
+        Ok(()) => Ok(()),
+        Err(p) if p.status == 404 => Ok(()),
+        Err(p) => Err(p.into()),
+    }
+}
+
+/// Puts a library's items on the server, and says which item each is: path to id.
+pub async fn put(host: &HostClient, library: &str, entries: Vec<LibraryEntry>) -> Res<HashMap<String, String>> {
+    let ids = host.put_library_items(library, &entries).await?;
+    Ok(ids.into_iter().map(|i| (i.path, i.id)).collect())
+}
+
+/// Which items of a library this person may see, by the number their fields give.
+pub async fn visible(me: &HostClient, library: &str, field: &str) -> Res<std::collections::HashSet<i64>> {
+    let mut out = std::collections::HashSet::new();
+    let mut cursor = None;
+    for _ in 0..50 {
+        let q = ListItemsParams { library: Some(library.into()), limit: Some(500), cursor: cursor.clone(), ..ListItemsParams::default() };
+        let page = me.list_items(&q).await?;
+        out.extend(page.items.iter().filter_map(|i| i.fields.get(field).and_then(Value::as_i64)));
+        match page.next {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    Ok(out)
+}
+
+/// What kind of picture bytes are, by their first bytes: never an SVG, which can carry script.
+fn picture_type(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if b.len() > 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if b.starts_with(&[0, 0, 1, 0]) {
+        Some("image/x-icon")
+    } else {
+        None
+    }
+}
+
+/// Fetches a picture from the internet, only if it is one.
+async fn fetch_picture(client: &Client, url: &str) -> Option<(&'static str, Vec<u8>)> {
+    let task = async {
+        let mut res = client.get(url, &[("User-Agent", crate::feed::USER_AGENT)]).await.ok()?;
+        if res.status != 200 {
+            return None;
+        }
+        let (body, more) = res.read_limited(MAX_PICTURE).await.ok()?;
+        (!more).then_some(body)
+    };
+    let body = tokio::time::timeout(std::time::Duration::from_secs(20), task).await.ok()??;
+    picture_type(&body).map(|t| (t, body))
+}
+
+/// Gives items the pictures their feeds and stations name, a few at a time: the rest come with the
+/// next. Pictures already given are left alone.
+pub async fn pictures(host: &HostClient, client: &Client, store: &Store, library: &str) {
+    let mut wanted: Vec<(String, String, bool, i64, String)> = Vec::new();
+    store.read(|s| {
+        for p in s.podcasts.iter().filter(|p| p.library == library) {
+            for e in store.episodes(p.id) {
+                let url = if e.image.is_empty() { p.image.clone() } else { e.image.clone() };
+                if !url.is_empty() && !e.item.is_empty() && e.art != url {
+                    wanted.push((e.item.clone(), url, true, p.id, e.hash.clone()));
+                }
+            }
+        }
+        for st in s.stations.iter().filter(|x| x.library == library) {
+            if !st.poster.is_empty() && !st.item.is_empty() && st.art != st.poster {
+                wanted.push((st.item.clone(), st.poster.clone(), false, st.id, String::new()));
+            }
+        }
+    });
+    let mut seen: HashMap<String, Option<(&'static str, Vec<u8>)>> = HashMap::new();
+    let mut done = 0;
+    for (item, url, episode, id, hash) in wanted {
+        if !seen.contains_key(&url) {
+            if done >= MOST_PICTURES {
+                continue;
+            }
+            done += 1;
+            let got = fetch_picture(client, &url).await;
+            seen.insert(url.clone(), got);
+        }
+        let Some(Some((ct, data))) = seen.get(&url) else { continue };
+        if host.put_item_picture(&item, "poster", ct, data.clone()).await.is_err() {
+            continue;
+        }
+        if episode {
+            let mut eps = store.episodes(id);
+            if let Some(e) = eps.iter_mut().find(|e| e.hash == hash) {
+                e.art = url;
+                store.set_episodes(id, &eps);
+            }
+        } else {
+            store.with(|s| {
+                if let Some(x) = s.station_mut(id) {
+                    x.art = url;
+                }
+            });
+        }
+    }
+}
+
+/// Puts every item of a library on the server, and what comes back is kept: which item is which.
+pub async fn sync(host: &HostClient, client: &Client, store: &Store, library: &str) -> Res<()> {
+    let (kind, entries) = store.read(|s| match s.library(library) {
+        Some(l) if l.kind == PODCASTS => Some((PODCASTS, episode_entries(s, store, library))),
+        Some(_) => Some((RADIO, station_entries(s, library))),
+        None => None,
+    }).ok_or_else(|| Fail::new(404, "not found"))?;
+    let ids = put(host, library, entries).await?;
+    if kind == PODCASTS {
+        let podcasts: Vec<i64> = store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
+        for id in podcasts {
+            let mut eps = store.episodes(id);
+            let mut changed = false;
+            for e in &mut eps {
+                if let Some(i) = ids.get(&episode_path(id, &e.hash))
+                    && e.item != *i
+                {
+                    e.item.clone_from(i);
+                    e.art.clear();
+                    changed = true;
+                }
+            }
+            if changed {
+                store.set_episodes(id, &eps);
+            }
+        }
+    } else {
+        store.with(|s| {
+            for st in s.stations.iter_mut().filter(|x| x.library == library) {
+                if let Some(i) = ids.get(&station_path(st.id))
+                    && st.item != *i
+                {
+                    st.item.clone_from(i);
+                    st.art.clear();
+                }
+            }
+        });
+    }
+    pictures(host, client, store, library).await;
+    Ok(())
+}
+
+/// A station's number, from its item as this person may see it.
+pub async fn station_of(me: &HostClient, item: &str) -> Res<i64> {
+    let it = me.get_item(item, &witty::host::GetItemParams::default()).await.map_err(|_| Fail::new(404, "not found"))?;
+    it.fields.get("wittyradio.station").and_then(Value::as_i64).ok_or_else(|| Fail::new(404, "not found"))
+}

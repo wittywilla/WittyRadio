@@ -15,13 +15,16 @@ fs4 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.3"
 html-escape = "0.2"
+base64 = "0.22"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 if-addrs = "0.13"
-m3u8-rs = "6"
+percent-encoding = "2"
 rss = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+aes-gcm = "0.10"
+hmac = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -34,6 +37,7 @@ witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c964ab
 
 [dev-dependencies]
 axum = "0.8"
+m3u8-rs = "6"
 tempfile = "3"
 
 [lints]
