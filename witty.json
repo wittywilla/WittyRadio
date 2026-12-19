@@ -19,7 +19,7 @@
     {
       "capability": "network",
       "any": true,
-      "why": "Reads the feeds of the podcasts an administrator follows, downloads their episodes, asks the free station directory, and relays stations. It only reaches the internet, never this network, and the server's owner chooses which networks it may reach."
+      "why": "Reads followed feeds, downloads episodes, asks the free station directory and relays stations. Only the internet, never this network; the owner chooses which networks it may reach."
     },
     {
       "capability": "data",
