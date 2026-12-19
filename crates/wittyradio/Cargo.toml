@@ -34,7 +34,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 unicode-general-category = "1"
 url = "2"
 webpki-roots = "1"
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c964ab24c7511c884d9f9500e75aa5cfb1" }
+witty = { git = "https://github.com/wittywilla/WittyModule", rev = "3d844958b591980be2765347568d422dd0e3b8c4" }
+witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "3d844958b591980be2765347568d422dd0e3b8c4", default-features = false }
 
 [dev-dependencies]
 axum = "0.8"

@@ -2,8 +2,8 @@
 // Copyright (C) 2026 WittyWilla and contributors
 
 //! The page commands (`wittyradio:<name>`): what the buttons and forms of the pages do, as the
-//! person looking. Each answers 200 with an SDUI Answer: `{"refresh": true}` when there is nothing
-//! more to say, and `errors` (by control name) when what a form was given can't be kept, which
+//! person looking. Each answers 200 with a typed `witty::Answer`: `Answer::refresh()` when there is
+//! nothing more to say, and `Answer::errors` (by control name) when what a form was given can't be kept, which
 //! leaves the form open. Only administrators change anything.
 
 use crate::{
@@ -12,11 +12,12 @@ use crate::{
     routes::{admin_gate, settings_of},
     sources::{PAGE_DIRECTORY, PAGE_FIND_SHOW},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use witty::{
-    Cx, Problem,
-    module::{CommandAnswer, CommandRequest},
+    Answer, Cx, Problem,
+    module::CommandRequest,
 };
+use witty_screens::Action;
 
 /// The names a page's commands have, as the module registers them.
 pub const NAMES: [&str; 16] = [
@@ -38,31 +39,19 @@ pub const NAMES: [&str; 16] = [
     "podcast.search",
 ];
 
-/// The Answer for an object: what an app is told.
-pub(crate) fn answer(v: Value) -> CommandAnswer {
-    match v {
-        Value::Object(m) => m.into_iter().collect(),
-        _ => CommandAnswer::new(),
-    }
-}
-
-/// Ask for the page again, and say nothing more.
-pub(crate) fn refresh() -> CommandAnswer {
-    answer(json!({"refresh": true}))
-}
-
-/// A form's wrong field: 200, and the form stays open.
-pub(crate) fn errors(field: &str, message: &str) -> CommandAnswer {
-    answer(json!({"errors": {field: message}}))
-}
-
 /// A refusal of what was typed is the field's error; any other is a failure.
-fn field<T>(r: Result<T, Fail>, name: &str) -> Result<CommandAnswer, Problem> {
+fn field<T>(r: Result<T, Fail>, name: &str) -> Result<Answer, Problem> {
     match r {
-        Ok(_) => Ok(refresh()),
-        Err(f) if matches!(f.status, 400 | 422) => Ok(errors(name, &f.message)),
+        Ok(_) => Ok(Answer::refresh()),
+        Err(f) if matches!(f.status, 400 | 422) => Ok(Answer::errors([(name, f.message)])),
         Err(f) => Err(f.problem()),
     }
+}
+
+/// Opens a results page for the words typed.
+fn search_page(page: &str, words: &str) -> Answer {
+    let escaped: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
+    Answer::go(Action::navigate(format!("/page/{page}?name={escaped}")))
 }
 
 fn text(q: &CommandRequest, key: &str) -> String {
@@ -83,7 +72,7 @@ fn item_number(q: &CommandRequest) -> Result<i64, Problem> {
 }
 
 /// Runs one command, named without the module's prefix.
-pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<CommandAnswer, Problem> {
+pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer, Problem> {
     let (a, _who, h) = admin_gate(&cx).await.map_err(|f| f.problem())?;
     let item = q.item.clone().unwrap_or_default();
     let host = &h.module;
@@ -139,19 +128,47 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Comman
         "directory.search" => {
             let words = text(&q, "q");
             if words.is_empty() {
-                return Ok(errors("q", "Type what to look for."));
+                return Ok(Answer::errors([("q", "Type what to look for.")]));
             }
-            let escaped: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
-            Ok(answer(json!({"go": format!("/page/{PAGE_DIRECTORY}?name={escaped}")})))
+            Ok(search_page(PAGE_DIRECTORY, &words))
         }
         "podcast.search" => {
             let words = text(&q, "q");
             if words.chars().count() < crate::podcast_search::MIN_WORDS {
-                return Ok(errors("q", "Type at least two letters."));
+                return Ok(Answer::errors([("q", "Type at least two letters.")]));
             }
-            let escaped: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
-            Ok(answer(json!({"go": format!("/page/{PAGE_FIND_SHOW}?name={escaped}")})))
+            Ok(search_page(PAGE_FIND_SHOW, &words))
         }
         other => Err(Problem::not_answered(&format!("the command {other}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_done_command_asks_for_the_page_again_and_says_nothing_more() {
+        let a = field(Ok(()), "name").unwrap();
+        assert_eq!(serde_json::to_value(&a).unwrap(), json!({"refresh": true}));
+    }
+
+    #[test]
+    fn a_refused_field_is_the_forms_error_and_any_other_refusal_a_failure() {
+        for status in [400, 422] {
+            let a = field::<()>(Err(Fail::new(status, "Too short.")), "name").unwrap();
+            assert_eq!(serde_json::to_value(&a).unwrap(), json!({"errors": {"name": "Too short."}}));
+            assert!(a.refresh.is_none() && !a.close);
+        }
+        let p = field::<()>(Err(Fail::new(502, "Down.")), "name").unwrap_err();
+        assert_eq!(p.status, 502);
+    }
+
+    #[test]
+    fn a_search_goes_to_its_page_with_the_words_escaped() {
+        let a = search_page(PAGE_DIRECTORY, "jazz & blues");
+        assert_eq!(a.go, Some(Action::navigate(format!("/page/{PAGE_DIRECTORY}?name=jazz+%26+blues"))));
+        assert!(a.refresh.is_none() && a.errors.is_empty());
     }
 }
