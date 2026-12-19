@@ -6,7 +6,7 @@
 //! every change ends with the library's items put again.
 
 use crate::{
-    directory::{self, DirError, Directory, SOURCE},
+    directory::{self, DirError, Directory},
     fail::{Fail, Res},
     feed,
     library::{self, PODCASTS, RADIO},
@@ -397,7 +397,7 @@ impl App {
         }
         tokio::fs::create_dir_all(dir).await.map_err(|_| Fail::new(500, "the folder for episodes can't be made"))?;
         let mut rnd = [0u8; 6];
-        drop(getrandom::fill(&mut rnd));
+        let _ = getrandom::fill(&mut rnd);
         let tmp = dir.join(format!(".wr-{}.part", rnd.iter().map(|b| format!("{b:02x}")).collect::<String>()));
         let result = async {
             let mut f = tokio::fs::File::create(&tmp).await.map_err(|_| Fail::new(500, "the file for the episode can't be made"))?;
@@ -645,10 +645,5 @@ impl App {
                 eprintln!("wittyradio: the radio library can't be put on the server: {}", e.message);
             }
         }
-    }
-
-    /// The source a station came from.
-    pub fn directory_source() -> &'static str {
-        SOURCE
     }
 }

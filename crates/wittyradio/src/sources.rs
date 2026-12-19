@@ -143,12 +143,6 @@ fn field(name: &str, title: &str, sub: &str, icon: &str, value: &str) -> Row {
     r
 }
 
-fn switch(name: &str, title: &str, sub: &str, icon: &str, on: bool) -> Row {
-    let mut r = row(name, title, sub, icon);
-    r.insert("control".into(), json!({ "type": "switch", "name": name, "value": on }));
-    r
-}
-
 fn minutes(seconds: f64) -> String {
     if seconds < 60.0 {
         return String::new();

@@ -178,7 +178,7 @@ impl Live {
         self.key.get_or_init(|| {
             let mut k = [0u8; 32];
             // A key that can't be made means every part is refused, never that one is guessable.
-            drop(getrandom::fill(&mut k));
+            let _ = getrandom::fill(&mut k);
             k
         })
     }

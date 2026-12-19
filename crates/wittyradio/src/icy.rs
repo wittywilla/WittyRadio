@@ -6,9 +6,6 @@
 
 use crate::text::clean;
 
-/// The most a metadata block can be: its length byte counts sixteens.
-pub const MAX_BLOCK: usize = 255 * 16;
-
 /// The audio of a stream whose metadata comes every `meta_int` bytes, with the metadata taken out.
 /// It is fed what arrives, in pieces of any size, so the relay never holds more than one block.
 pub struct IcyFilter {

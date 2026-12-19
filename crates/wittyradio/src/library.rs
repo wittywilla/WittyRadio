@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use witty::{
     HostClient,
-    host::{LibraryEntry, LibraryNew, LibraryRename, ListItemsParams},
+    host::{LibraryEntry, LibraryNew, ListItemsParams},
 };
 
 /// The kind of library of followed shows (declared in witty.json).
@@ -140,12 +140,6 @@ pub async fn create(host: &HostClient, name: &str, kind: &str) -> Res<String> {
     Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into() }).await?.id)
 }
 
-/// Renames a library.
-pub async fn rename(host: &HostClient, id: &str, name: &str) -> Res<()> {
-    host.rename_library(id, &LibraryRename { name: name.into() }).await?;
-    Ok(())
-}
-
 /// Removes a library with its items. One that is gone already is as good.
 pub async fn delete(host: &HostClient, id: &str) -> Res<()> {
     match host.delete_library(id).await {
@@ -159,22 +153,6 @@ pub async fn delete(host: &HostClient, id: &str) -> Res<()> {
 pub async fn put(host: &HostClient, library: &str, entries: Vec<LibraryEntry>) -> Res<HashMap<String, String>> {
     let ids = host.put_library_items(library, &entries).await?;
     Ok(ids.into_iter().map(|i| (i.path, i.id)).collect())
-}
-
-/// Which items of a library this person may see, by the number their fields give.
-pub async fn visible(me: &HostClient, library: &str, field: &str) -> Res<std::collections::HashSet<i64>> {
-    let mut out = std::collections::HashSet::new();
-    let mut cursor = None;
-    for _ in 0..50 {
-        let q = ListItemsParams { library: Some(library.into()), limit: Some(500), cursor: cursor.clone(), ..ListItemsParams::default() };
-        let page = me.list_items(&q).await?;
-        out.extend(page.items.iter().filter_map(|i| i.fields.get(field).and_then(Value::as_i64)));
-        match page.next {
-            Some(c) => cursor = Some(c),
-            None => break,
-        }
-    }
-    Ok(out)
 }
 
 /// What kind of picture bytes are, by their first bytes: never an SVG, which can carry script.
@@ -298,12 +276,6 @@ pub async fn sync(host: &HostClient, client: &Client, store: &Store, library: &s
     }
     pictures(host, client, store, library).await;
     Ok(())
-}
-
-/// A station's number, from its item as this person may see it.
-pub async fn station_of(me: &HostClient, item: &str) -> Res<i64> {
-    let it = me.get_item(item, &witty::host::GetItemParams::default()).await.map_err(|_| Fail::new(404, "not found"))?;
-    it.fields.get("wittyradio.station").and_then(Value::as_i64).ok_or_else(|| Fail::new(404, "not found"))
 }
 
 /// Which of these items this person may see (the server answers for them, up to 500 at a time).
