@@ -13,10 +13,7 @@ use crate::{
     sources::{PAGE_DIRECTORY, PAGE_FIND_SHOW},
 };
 use serde_json::Value;
-use witty::{
-    Answer, Cx, Problem,
-    module::CommandRequest,
-};
+use witty::{Answer, Cx, Problem, module::CommandRequest};
 use witty_screens::Action;
 
 /// The names a page's commands have, as the module registers them.
