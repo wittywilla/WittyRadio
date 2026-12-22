@@ -975,6 +975,30 @@ async fn checks_do_not_blame_stations_when_this_server_is_offline() {
 }
 
 #[tokio::test]
+async fn a_whole_library_is_checked_at_once_when_asked() {
+    let (st, _) = stations().await;
+    let r = setup(&[st], quick()).await;
+    let lib = radio(&r).await;
+    let (good, _) = station(&r, &lib, "Good", &format!("http://{st}/audio")).await;
+    let (dead, _) = station(&r, &lib, "Dead", &format!("http://{st}/gone")).await;
+    let other = r.app.add_library(&r.admin.module, "Elsewhere", crate::library::RADIO).await.unwrap();
+    let (left, _) = station(&r, &other.id, "Left", &format!("http://{st}/audio")).await;
+    r.app.check_library(&r.admin.module, &lib).unwrap().await.unwrap();
+    assert_eq!((status_of(&r, good).status, status_of(&r, dead).status), ("ok", "trouble"));
+    assert_eq!(r.app.store.read(|s| s.station(left).unwrap().last_check), 0, "another library's station was tried");
+    // The server's items say so too.
+    let said = |t: &str| items_of(&r, &lib).into_iter().find(|i| i.title == t).unwrap().fields["wittyradio.status"].clone();
+    assert_eq!((said("Good"), said("Dead")), (json!("ok"), json!("trouble")));
+    // Only a radio library, and only one round at a time.
+    let shows = podcasts(&r).await;
+    for l in [shows.as_str(), "nope"] {
+        assert_eq!(code(r.app.check_library(&r.admin.module, l)), 404, "{l}");
+    }
+    r.app.checking.store(true, Ordering::SeqCst);
+    assert_eq!(code(r.app.check_library(&r.admin.module, &lib)), 409);
+}
+
+#[tokio::test]
 async fn stations_are_added_by_address_and_from_playlists_and_removed() {
     let r = setup(&[], quick()).await;
     let lib = radio(&r).await;

@@ -435,6 +435,20 @@ impl App {
                     } else {
                         r
                     };
+                    let check = (l.kind == "radio").then(|| {
+                        command(
+                            row(
+                                &format!("check-{}", l.id),
+                                &format!("Check every station in {}", l.name),
+                                "Tries each one in turn and records how it is.",
+                                "history",
+                            ),
+                            "wittyradio:library.check",
+                            &l.id,
+                            "",
+                            &[],
+                        )
+                    });
                     let gone = command(
                         row(&format!("remove-{}", l.id), &format!("Remove {}", l.name), "With every show or station in it.", "close"),
                         "wittyradio:library.remove",
@@ -442,7 +456,7 @@ impl App {
                         "Remove this library and everything in it?",
                         &[],
                     );
-                    [first, gone]
+                    [Some(first), check, Some(gone)].into_iter().flatten()
                 })
                 .collect()
         })
