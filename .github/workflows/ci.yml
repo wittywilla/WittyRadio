@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main, alpha, nightly]
   workflow_dispatch:
 
 permissions: {}
@@ -18,4 +19,4 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@sdk/witty-0.10
+    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@testing
