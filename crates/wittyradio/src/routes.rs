@@ -142,13 +142,13 @@ async fn station_hls(cx: Cx, Path(id): Path<i64>, Query(q): Query<Ticket>, heade
     relay::station_part(&a, &who.id, &h, id, &q.u, range_of(&headers).as_deref(), (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
 }
 
-/// What plays now, for the app's player: the song is the line under the station's name. 204 when
-/// there is nothing new to say.
+/// What plays now, for the app's player: the song is the line under the station's name. Empty
+/// when there is nothing new to say, and then what was shown stays.
 async fn stream_now(cx: Cx, Path(id): Path<i64>) -> Result<Response, Fail> {
     let (a, _who, h) = gate(&cx).await?;
     let n = relay::station_now(&a, &h, id).await?;
     if !n.live || n.title.is_empty() {
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(reply(200, &witty::module::NowPlaying::default()));
     }
     Ok(reply(200, &witty::module::NowPlaying { subtitle: Some(n.title), ..witty::module::NowPlaying::default() }))
 }

@@ -271,7 +271,7 @@
       "get": {
         "operationId": "stationPlayingNow",
         "summary": "What the app's player shows under a station's name.",
-        "description": "The song, known only while someone listens through this module.",
+        "description": "The song, known only while someone listens through this module. Without one the answer is an empty object, and what was shown stays.",
         "x-witty-auth": "ticket",
         "parameters": [
           {
@@ -301,18 +301,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "subtitle": {
-                      "type": "string"
-                    }
-                  }
+                  "$ref": "#/components/schemas/StreamNow"
                 }
               }
             }
-          },
-          "204": {
-            "description": "There is nothing new to say."
           },
           "401": {
             "$ref": "#/components/responses/Problem"
@@ -617,6 +609,16 @@
           },
           "live": {
             "type": "boolean"
+          }
+        }
+      },
+      "StreamNow": {
+        "type": "object",
+        "description": "What the app's player shows under a station's name.",
+        "properties": {
+          "subtitle": {
+            "type": "string",
+            "description": "The song."
           }
         }
       }
