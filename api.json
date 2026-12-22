@@ -40,6 +40,93 @@
         }
       }
     },
+    "/podcasts.opml": {
+      "get": {
+        "operationId": "podcastsFile",
+        "summary": "The shows followed, as an OPML file.",
+        "description": "For another podcast app, or to keep. It holds where each feed is, so only an administrator gets it.",
+        "x-witty-auth": "admin",
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "text/x-opml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/picture": {
+      "get": {
+        "operationId": "foundPicture",
+        "summary": "The picture of a show or a station found in a directory.",
+        "description": "Fetched by this module, so no app contacts whoever has it. Only an address this module put on a page opens, and only for an administrator, who alone searches.",
+        "x-witty-auth": "admin",
+        "parameters": [
+          {
+            "name": "u",
+            "in": "query",
+            "required": true,
+            "description": "The sealed address, as the page gave it.",
+            "schema": {
+              "type": "string",
+              "maxLength": 6000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/stations": {
       "get": {
         "operationId": "stationsList",
@@ -436,6 +523,14 @@
             "address": {
               "type": "string",
               "description": "Administrators only."
+            },
+            "favourite": {
+              "type": "boolean",
+              "description": "The person asking has it as a favourite."
+            },
+            "lastPlayed": {
+              "type": "integer",
+              "description": "When the person asking last played it, in seconds since 1970."
             }
           }
         }
