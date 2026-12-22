@@ -132,6 +132,7 @@ pub fn station_entries(state: &State, library: &str) -> Vec<LibraryEntry> {
                     ("homepage", json!(s.homepage)),
                     ("overview", json!(cut(&s.overview, 1000))),
                 ]),
+                rating: None,
             }
         })
         .collect()

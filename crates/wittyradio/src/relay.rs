@@ -625,16 +625,16 @@ mod tests {
     fn streams_are_counted_at_once_and_for_each_person() {
         let l = Live::default();
         for _ in 0..STREAMS_PER_USER {
-            assert!(l.take_stream(7));
+            assert!(l.take_stream("7"));
         }
-        assert!(!l.take_stream(7), "a fifth for one person");
-        assert!(l.take_stream(8));
-        l.drop_stream(7);
-        assert!(l.take_stream(7));
+        assert!(!l.take_stream("7"), "a fifth for one person");
+        assert!(l.take_stream("8"));
+        l.drop_stream("7");
+        assert!(l.take_stream("7"));
         for u in 100..200 {
-            while l.take_stream(u) {}
+            while l.take_stream(&u.to_string()) {}
         }
-        assert!(!l.take_stream(9), "too many at once");
+        assert!(!l.take_stream("9"), "too many at once");
     }
 
     #[test]
@@ -647,8 +647,8 @@ mod tests {
         assert!(n.live && n.artist == "Band" && n.track == "Song" && n.since > 0);
         l.end(1);
         assert!(!l.now(1).live && !l.listening());
-        assert!(l.hls_tick(3, 2), "the first request of a listen");
-        assert!(!l.hls_tick(3, 2));
+        assert!(l.hls_tick("3", 2), "the first request of a listen");
+        assert!(!l.hls_tick("3", 2));
         assert!(l.listening());
     }
 }
