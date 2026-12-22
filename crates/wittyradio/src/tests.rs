@@ -982,7 +982,7 @@ async fn a_whole_library_is_checked_at_once_when_asked() {
     let (good, _) = station(&r, &lib, "Good", &format!("http://{st}/audio")).await;
     let (dead, _) = station(&r, &lib, "Dead", &format!("http://{st}/gone")).await;
     let other = r.app.add_library(&r.admin.module, "Elsewhere", crate::library::RADIO).await.unwrap();
-    let (left, _) = station(&r, &other, "Left", &format!("http://{st}/audio")).await;
+    let (left, _) = station(&r, &other.id, "Left", &format!("http://{st}/audio")).await;
     r.app.check_library(&r.admin.module, &lib).unwrap().await.unwrap();
     assert_eq!((status_of(&r, good).status, status_of(&r, dead).status), ("ok", "trouble"));
     assert_eq!(r.app.store.read(|s| s.station(left).unwrap().last_check), 0, "another library's station was tried");
