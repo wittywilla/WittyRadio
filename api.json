@@ -267,7 +267,72 @@
         }
       }
     },
-    "/stations/{id}/hls": {
+    "/stations/{id}/stream/now": {
+      "get": {
+        "operationId": "stationPlayingNow",
+        "summary": "What the app's player shows under a station's name.",
+        "description": "The song, known only while someone listens through this module.",
+        "x-witty-auth": "ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The station's number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "required": false,
+            "description": "A ticket for a player that can't sign in.",
+            "schema": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subtitle": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "There is nothing new to say."
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
+    "/stations/{id}/stream/hls": {
       "get": {
         "operationId": "stationHls",
         "summary": "A part of an HLS station.",

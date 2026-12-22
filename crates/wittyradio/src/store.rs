@@ -119,8 +119,6 @@ pub struct Episode {
     pub file: String,
     /// The file it was downloaded to in the library's folder.
     pub kept: String,
-    /// The item the server made of that file, which the app's own player plays.
-    pub kept_item: String,
     /// It was downloaded because it was one of the newest, not because somebody asked.
     pub auto: bool,
     /// The picture's address last given to its item.

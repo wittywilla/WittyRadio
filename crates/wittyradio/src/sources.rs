@@ -294,7 +294,8 @@ fn favourite(s: &Station, liked: bool) -> Value {
 }
 
 /// A station as a card or a row: a press opens its page, and its own buttons play it.
-fn station_card(app: &App, s: &Station, mine: &Mine) -> Row {
+/// `list` is the list the card is in, as [`List::encode`] says it.
+fn station_card(app: &App, s: &Station, mine: &Mine, list: &str) -> Row {
     let st = s.status(now());
     let mut bits: Vec<String> = s.genres.iter().take(3).cloned().collect();
     if !s.country.is_empty() {
@@ -307,7 +308,11 @@ fn station_card(app: &App, s: &Station, mine: &Mine) -> Row {
     let sid = s.id.to_string();
     let r = with(row(&sid, &s.title, &sub, "radio"), "kind", "channel");
     let mut r = with(pictures(trailing(r, status_label(st.status)), &mine.picture), "route", station_route(s));
-    r = with(r, "actions", json!([button("play", "Play", "play", act("station.play", &sid, "", &[])), favourite(s, mine.liked)]));
+    r = with(
+        r,
+        "actions",
+        json!([button("play", "Play", "play", act("station.play", &sid, "", &[("list", json!(list))])), favourite(s, mine.liked)]),
+    );
     let n = app.live.now(s.id);
     if n.live && !n.title.is_empty() {
         r = with(r, "now", json!({ "title": n.title }));
@@ -315,12 +320,9 @@ fn station_card(app: &App, s: &Station, mine: &Mine) -> Row {
     if st.status == "dead" { with(r, "dim", true) } else { r }
 }
 
-/// What a person has heard of an episode, whichever of its two items they played.
+/// What a person has heard of an episode.
 fn heard(e: &Episode, mine: &HashMap<String, Mine>) -> Mine {
-    let (a, b) = (mine.get(&e.item), mine.get(&e.kept_item).filter(|_| !e.kept_item.is_empty()));
-    let last = [a, b].into_iter().flatten().max_by_key(|m| m.at).cloned().unwrap_or_default();
-    let picture = [a, b].into_iter().flatten().map(|m| m.picture.clone()).find(|p| !p.is_empty()).unwrap_or_default();
-    Mine { picture, ..last }
+    mine.get(&e.item).cloned().unwrap_or_default()
 }
 
 /// How much of an episode has been heard, from 0 to 1.
@@ -434,6 +436,75 @@ impl Narrow {
     }
 }
 
+/// Which list of stations one is played from, so previous and next go through it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct List {
+    /// The library, or every one.
+    pub library: String,
+    /// `favourites`, `recent`, `like` or all of them.
+    pub show: String,
+    /// The station the others are like.
+    pub like: Option<i64>,
+    /// What all of them are narrowed to.
+    pub narrow: Narrow,
+}
+
+impl List {
+    /// The list a source's request asks for.
+    pub fn of(req: &SourceRequest) -> Self {
+        Self { library: param(req, "library"), show: param(req, "show"), like: param(req, "station").parse().ok(), narrow: Narrow::of(req) }
+    }
+
+    /// Every station of a library.
+    pub fn library(id: &str) -> Self {
+        Self { library: id.to_owned(), ..Self::default() }
+    }
+
+    /// As a query, which a play action's key carries.
+    pub fn encode(&self) -> String {
+        let like = self.like.map(|i| i.to_string()).unwrap_or_default();
+        let n = &self.narrow;
+        [
+            ("library", &self.library),
+            ("show", &self.show),
+            ("like", &like),
+            ("search", &n.search),
+            ("genre", &n.genre),
+            ("country", &n.country),
+            ("language", &n.language),
+        ]
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| format!("{k}={}", escape(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+    }
+
+    /// What [`encode`](Self::encode) wrote.
+    pub fn decode(query: &str) -> Self {
+        let mut l = Self::default();
+        for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+            let v = v.into_owned();
+            match &*k {
+                "library" => l.library = v,
+                "show" => l.show = v,
+                "like" => l.like = v.parse().ok(),
+                "search" => l.narrow.search = v,
+                "genre" => l.narrow.genre = v,
+                "country" => l.narrow.country = v,
+                "language" => l.narrow.language = v,
+                _ => {}
+            }
+        }
+        l
+    }
+}
+
+/// Now, in seconds since 1970.
+pub fn now_seconds() -> i64 {
+    now()
+}
+
 impl App {
     /// The shows this person may see, of one library or of all.
     async fn visible_podcasts(&self, who: &Who, h: &Hosts, library: &str) -> Vec<Podcast> {
@@ -468,7 +539,7 @@ impl App {
 
     /// These episodes, those this person may see, each with what it is to them.
     async fn heard(&self, who: &Who, h: &Hosts, eps: Vec<Episode>) -> Vec<(Episode, Mine)> {
-        let ids: Vec<String> = eps.iter().flat_map(|e| [e.item.clone(), e.kept_item.clone()]).filter(|i| !i.is_empty()).collect();
+        let ids: Vec<String> = eps.iter().map(|e| e.item.clone()).filter(|i| !i.is_empty()).collect();
         let mine = library::mine(&h.me, &who.id, &ids).await;
         eps.into_iter()
             .filter(|e| who.admin || mine.contains_key(&e.item))
@@ -679,11 +750,11 @@ impl App {
         out
     }
 
-    async fn station_cards(&self, who: &Who, h: &Hosts, req: &SourceRequest) -> Vec<Row> {
+    /// The stations of a list this person may see, in the order it shows them.
+    pub(crate) async fn listed(&self, who: &Who, h: &Hosts, list: &List) -> Vec<(Station, Mine)> {
         let at = now();
-        let library = param(req, "library");
-        let mut all = self.visible_stations(who, h, &library).await;
-        match param(req, "show").as_str() {
+        let mut all = self.visible_stations(who, h, &list.library).await;
+        match list.show.as_str() {
             "favourites" => {
                 all.retain(|(_, m)| m.liked);
                 all.sort_by_key(|(s, _)| s.title.to_lowercase());
@@ -694,7 +765,7 @@ impl App {
                 all.truncate(FEW);
             }
             "like" => {
-                let Ok(id) = param(req, "station").parse::<i64>() else { return Vec::new() };
+                let Some(id) = list.like else { return Vec::new() };
                 let Some(this) = all.iter().find(|(s, _)| s.id == id).map(|(s, _)| s.clone()) else { return Vec::new() };
                 let shared = |s: &Station| s.genres.iter().filter(|g| this.genres.iter().any(|t| t.eq_ignore_ascii_case(g))).count();
                 all.retain(|(s, _)| s.id != id && s.library == this.library && shared(s) > 0);
@@ -702,12 +773,18 @@ impl App {
                 all.truncate(FEW);
             }
             _ => {
-                let narrow = Narrow::of(req);
-                all.retain(|(s, _)| narrow.takes(s));
+                all.retain(|(s, _)| list.narrow.takes(s));
                 all.sort_by_key(|(s, _)| (s.status(at).status == "dead", s.title.to_lowercase()));
             }
         }
-        all.iter().map(|(s, m)| station_card(self, s, m)).collect()
+        all
+    }
+
+    async fn station_cards(&self, who: &Who, h: &Hosts, req: &SourceRequest) -> Vec<Row> {
+        let list = List::of(req);
+        let all = self.listed(who, h, &list).await;
+        let list = list.encode();
+        all.iter().map(|(s, m)| station_card(self, s, m, &list)).collect()
     }
 
     /// The genres, countries or languages of a library's stations, the most used first. Choosing
@@ -835,7 +912,9 @@ impl App {
         if let Ok(id) = param(req, "station").parse::<i64>() {
             let all = self.visible_stations(who, h, "").await;
             let Some((s, m)) = all.into_iter().find(|(s, _)| s.id == id) else { return Vec::new() };
-            let mut r = command(station_card(self, &s, &m), "station.play", &id.to_string(), "", &[]);
+            let list = List::library(&s.library).encode();
+            let card = station_card(self, &s, &m, &list);
+            let mut r = command(card, "station.play", &id.to_string(), "", &[("list", json!(list))]);
             r.remove("route");
             r.insert("overview".into(), json!(s.overview));
             r.insert("genres".into(), json!(s.genres));
@@ -969,7 +1048,8 @@ impl App {
             "trouble" => row("status", "This station is having trouble", format!("{} {last}", st.reason).trim(), "warning"),
             _ => trailing(row("status", "Status", &last, "info"), status_label(st.status)),
         });
-        out.push(command(trailing(row("play", "Play", "", "play"), ""), "station.play", &sid, "", &[]));
+        let list = [("list", json!(List::library(&s.library).encode()))];
+        out.push(command(trailing(row("play", "Play", "", "play"), ""), "station.play", &sid, "", &list));
         out.push(control(
             "on",
             "Favourite",

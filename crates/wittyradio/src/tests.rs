@@ -172,6 +172,7 @@ impl HostApi for Fake {
         _h: axum::http::HeaderMap,
         id: String,
         path: String,
+        _q: host::PutLibraryFileParams,
         data: Body,
     ) -> Result<(u16, host::LibraryFileWritten), Problem> {
         let bytes = to_bytes(data, 1 << 20).await.map_err(|_| Problem::mismatch("body"))?;
@@ -832,10 +833,10 @@ async fn an_hls_station_leads_back_here_and_only_here() {
     assert_eq!(list.headers()[header::CONTENT_TYPE], "application/vnd.apple.mpegurl");
     let text = String::from_utf8(body(list).await).unwrap();
     assert!(!text.contains(&st.to_string()) && !text.contains("seg1.aac"), "station addresses reached the player:\n{text}");
-    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("hls?")).collect();
+    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("stream/hls?")).collect();
     assert_eq!(links.len(), 2, "{text}");
     assert!(links.iter().all(|l| l.ends_with("&ticket=TICKET")), "a player that can't sign in must keep its ticket: {links:?}");
-    let sealed = |l: &str| l.trim_start_matches("hls?u=").split('&').next().unwrap().to_owned();
+    let sealed = |l: &str| l.trim_start_matches("stream/hls?u=").trim_start_matches("hls?u=").split('&').next().unwrap().to_owned();
     let seg = relay::station_part(&r.app, "2", &r.admin, id, &sealed(links[0]), None, None).await.unwrap();
     assert!(
         seg.headers()["content-security-policy"].to_str().unwrap().contains("sandbox")
@@ -1099,7 +1100,7 @@ async fn an_episode_goes_into_the_librarys_folder_and_an_explicit_one_never_does
     r.app.download(&r.admin.module, late, &l1).await.unwrap();
     // The one is the library's file and has an item there; nothing of it is left behind here.
     let e = r.app.store.episodes(story).remove(0);
-    assert!(e.kept.starts_with("Story Time/") && e.kept.ends_with(".mp3") && !e.kept_item.is_empty() && e.file.is_empty(), "{e:?}");
+    assert!(e.kept.starts_with("Story Time/") && e.kept.ends_with(".mp3") && !e.item.is_empty() && e.file.is_empty(), "{e:?}");
     // The other carries a rating the file's item couldn't, so a kid would have been shown it.
     let x = r.app.store.episodes(late).remove(0);
     assert!(x.kept.is_empty() && r.app.store.dir().join(&x.file).is_file(), "{x:?}");
@@ -1110,12 +1111,12 @@ async fn an_episode_goes_into_the_librarys_folder_and_an_explicit_one_never_does
     assert_eq!(parts.count(), 0, "a half-fetched file was left");
     // The downloaded one is the server's to play; the other goes through a ticket, for that person and episode alone.
     let (p, _) = r.app.episode_for(&r.admin.me, story, &s1).await.unwrap();
-    let a = crate::play::episode(&person(), &r.admin, &p, &e, true).await.unwrap();
-    assert_eq!((a.kind.as_str(), a.item.as_str(), a.url.as_str()), ("play", e.kept_item.as_str(), ""));
+    let a = crate::play::episode(&p, &e, true);
+    assert_eq!((a.kind.as_str(), a.item.as_str(), a.url.as_str()), ("play", e.item.as_str(), ""));
     let (p, x) = r.app.episode_for(&r.admin.me, late, &l1).await.unwrap();
-    let a = crate::play::episode(&person(), &r.admin, &p, &x, true).await.unwrap();
-    assert!(a.item.is_empty() && a.url.ends_with(&format!("/episodes/{late}/{l1}/stream?ticket=t1")), "{a:?}");
-    assert_eq!(r.world.lock().unwrap().tickets, [(format!("/episodes/{late}/{l1}"), Some("2".to_owned()))]);
+    let a = crate::play::episode(&p, &x, true);
+    assert!(a.item.is_empty() && a.url.is_empty(), "{a:?}");
+    assert_eq!(a.params.get("key").and_then(serde_json::Value::as_str), Some(format!("episode/{late}/{l1}").as_str()));
 }
 
 #[tokio::test]
@@ -1182,7 +1183,7 @@ async fn a_limited_profile_can_neither_open_play_nor_mark_what_it_may_not_see() 
     let hash = crate::store::Episode::hash_of("late-1");
     let id = format!("{late}:{hash}");
     let set = Settings::default();
-    assert_eq!(code(crate::commands::play_episode(&r.app, &person(), &r.kid, late, &hash, false).await), 404);
+    assert_eq!(code(crate::commands::play_episode(&r.app, &r.kid, late, &hash, false).await), 404);
     assert_eq!(code(crate::commands::played(&r.app, &person(), &r.kid, late, &hash, true).await), 404);
     for (name, ask) in [
         (sources::ABOUT, asked(&[("episode", json!(id))])),
@@ -1318,7 +1319,8 @@ fn the_screens_and_routes_declare_what_the_module_answers() {
     let api = json_file(include_str!("../../../api.json"));
     for (path, auth) in [
         ("/stations/{id}/stream", "ticket"),
-        ("/stations/{id}/hls", "ticket"),
+        ("/stations/{id}/stream/hls", "ticket"),
+        ("/stations/{id}/stream/now", "ticket"),
         ("/episodes/{podcast}/{hash}/stream", "ticket"),
         ("/podcasts", "user"),
         ("/stations", "user"),
@@ -1346,3 +1348,19 @@ fn the_row_pages_follow_the_cursor() {
 
 #[allow(dead_code)]
 fn unused(_: &library::Hosts) {}
+
+#[tokio::test]
+async fn a_key_plays_only_what_the_person_sees_and_queues_nothing_else() {
+    let r = setup(&[], quick()).await;
+    let lib = radio(&r).await;
+    let (a, _) = station(&r, &lib, "Alpha", "https://x.example/a").await;
+    let (b, _) = station(&r, &lib, "Beta", "https://x.example/b").await;
+    let ask = |key: String| witty::module::PlayOpen { key: Some(key), session: "s".into(), ..Default::default() };
+    let all = sources::List::library(&lib).encode();
+    let p = crate::play::open(&r.app, &person(), &r.admin, &ask(format!("station/{a}?{all}"))).await.unwrap();
+    assert_eq!((p.stream, p.queue.len(), p.start), (format!("/stations/{a}/stream"), 2, Some(0)));
+    // The limited profile's host answers for none of them.
+    for id in [a, b] {
+        assert_eq!(code(crate::play::open(&r.app, &person(), &r.kid, &ask(format!("station/{id}"))).await), 404);
+    }
+}

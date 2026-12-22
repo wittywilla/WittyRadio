@@ -335,10 +335,19 @@ pub async fn visible_station(app: &App, h: &Hosts, id: i64) -> Res<Station> {
     Ok(st)
 }
 
-fn serve_playlist(app: &App, user: &str, id: i64, body: &[u8], base: &url::Url, ticket: Option<&str>) -> Res<(Response, bool)> {
+/// `under` is where the parts are, from the address the playlist was asked at.
+fn serve_playlist(
+    app: &App,
+    user: &str,
+    id: i64,
+    body: &[u8],
+    base: &url::Url,
+    ticket: Option<&str>,
+    under: &str,
+) -> Res<(Response, bool)> {
     let suffix =
         ticket.map(|t| format!("&ticket={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>())).unwrap_or_default();
-    let (out, title) = match hls::rewrite(body, base, &|abs| format!("hls?u={}{suffix}", app.live.seal(id, abs))) {
+    let (out, title) = match hls::rewrite(body, base, &|abs| format!("{under}?u={}{suffix}", app.live.seal(id, abs))) {
         Ok(v) => v,
         Err(e) => {
             let e = StationError::from(e);
@@ -375,7 +384,7 @@ pub async fn station_stream(app: &Arc<App>, user: &str, h: &Hosts, id: i64, tick
     let facts = stream::facts_of(&opened);
     if let Some(body) = opened.hls.take() {
         // A player asks for this every few seconds; it is written down once per listen.
-        let (r, first) = serve_playlist(app, user, id, &body, &opened.url, ticket)?;
+        let (r, first) = serve_playlist(app, user, id, &body, &opened.url, ticket, "stream/hls")?;
         if first {
             app.result(id, None);
             app.store.with(|s| s.apply_facts(id, &facts));
@@ -440,7 +449,7 @@ pub async fn station_part(
         if more {
             return Err(Fail::new(502, "that station's playlist can't be read"));
         }
-        return serve_playlist(app, user, id, &body, &base, ticket).map(|(r, _)| r);
+        return serve_playlist(app, user, id, &body, &base, ticket, "hls").map(|(r, _)| r);
     }
     if !segment_type(&ct) || head.starts_with(b"<") {
         return Err(Fail::new(502, "that address isn't audio"));

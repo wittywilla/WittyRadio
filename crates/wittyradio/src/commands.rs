@@ -363,11 +363,14 @@ fn directory_route(words: &str, genre: &str, country: &str, language: &str) -> S
 async fn for_anybody(a: &Arc<App>, who: &Who, h: &Hosts, name: &str, q: &CommandRequest) -> Result<Answer, Problem> {
     let r = match name {
         "library.open" => Ok(Answer::go(Action::navigate(Narrow::default().route(q.item.as_deref().unwrap_or_default())))),
-        "station.play" => play_station(a, who, h, item_number(q)?).await,
+        "station.play" => {
+            let list = q.params.get("list").and_then(Value::as_str).unwrap_or_default();
+            play_station(a, h, item_number(q)?, list).await
+        }
         "station.favourite" => favourite(a, h, item_number(q)?, switched(q, "on").unwrap_or(true)).await,
         "episode.play" => {
             let (p, hash) = which(q)?;
-            play_episode(a, who, h, p, hash, yes(q.params.get("restart")).unwrap_or(false)).await
+            play_episode(a, h, p, hash, yes(q.params.get("restart")).unwrap_or(false)).await
         }
         "episode.played" => {
             let (p, hash) = which(q)?;
@@ -379,16 +382,16 @@ async fn for_anybody(a: &Arc<App>, who: &Who, h: &Hosts, name: &str, q: &Command
 }
 
 /// Plays a station the person may see.
-pub async fn play_station(a: &App, who: &Who, h: &Hosts, id: i64) -> Res<Answer> {
+pub async fn play_station(a: &App, h: &Hosts, id: i64, list: &str) -> Res<Answer> {
     // The stream itself asks as the person, administrators too, so this does as well.
     let s = a.station_for(false, &h.me, id).await?;
-    Ok(Answer::go(play::station(who, h, &s).await?))
+    Ok(Answer::go(play::station(&s, list)))
 }
 
 /// Plays an episode the person may see.
-pub async fn play_episode(a: &App, who: &Who, h: &Hosts, podcast: i64, hash: &str, restart: bool) -> Res<Answer> {
+pub async fn play_episode(a: &App, h: &Hosts, podcast: i64, hash: &str, restart: bool) -> Res<Answer> {
     let (p, e) = a.episode_for(&h.me, podcast, hash).await?;
-    Ok(Answer::go(play::episode(who, h, &p, &e, !restart).await?))
+    Ok(Answer::go(play::episode(&p, &e, !restart)))
 }
 
 /// Makes a station the person may see their favourite, or not.
@@ -401,8 +404,8 @@ pub async fn favourite(a: &App, h: &Hosts, id: i64, on: bool) -> Res<Answer> {
 /// Marks an episode the person may see as played or not, for them alone.
 pub async fn played(a: &App, who: &Who, h: &Hosts, podcast: i64, hash: &str, is: bool) -> Res<Answer> {
     let (_, e) = a.episode_for(&h.me, podcast, hash).await?;
-    for item in [&e.item, &e.kept_item].into_iter().filter(|i| !i.is_empty()) {
-        library::set_played(&h.module, item, &who.id, is).await?;
+    if !e.item.is_empty() {
+        library::set_played(&h.module, &e.item, &who.id, is).await?;
     }
     Ok(Answer::refresh())
 }

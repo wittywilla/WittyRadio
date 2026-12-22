@@ -194,13 +194,6 @@ impl App {
             || self.fetching().values().any(|d| *d == Download::Running)
     }
 
-    /// Whether a downloaded file of this library has no item yet. An event comes for every item
-    /// that is added, this module's own too, so this is asked before anything is.
-    pub fn waits_for_items(&self, library: &str) -> bool {
-        let shows: Vec<i64> = self.store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
-        shows.into_iter().any(|p| self.store.episodes(p).iter().any(|e| !e.kept.is_empty() && e.kept_item.is_empty()))
-    }
-
     fn fetching(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, String), Download>> {
         self.downloads.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -234,7 +227,7 @@ impl App {
         for show in shows {
             for e in self.store.episodes(show).into_iter().filter(|e| !e.kept.is_empty()) {
                 library::drop_file(host, id, &e.kept).await?;
-                self.store.change_episode(show, &e.hash, |x| (x.kept, x.kept_item) = Default::default());
+                self.store.change_episode(show, &e.hash, |x| x.kept.clear());
             }
         }
         library::delete(host, id).await?;
@@ -560,11 +553,11 @@ impl App {
         let put = self.put_away(host, &p, &lib, &e, &name, &part).await;
         // Whatever became of it, nothing half done is left behind.
         drop(tokio::fs::remove_file(&part).await);
-        let (file, kept, kept_item) = put?;
+        let (file, kept) = put?;
         let there = self.store.change_episode(podcast, hash, |x| {
             x.size = i64::try_from(size).unwrap_or(i64::MAX);
             x.auto = false;
-            (x.file, x.kept, x.kept_item) = (file.clone(), kept.clone(), kept_item);
+            (x.file, x.kept) = (file.clone(), kept.clone());
         });
         if !there {
             // The show went while its episode came.
@@ -574,25 +567,20 @@ impl App {
             if !file.is_empty() {
                 drop(tokio::fs::remove_file(self.store.dir().join(&file)).await);
             }
+        } else if !kept.is_empty() {
+            // The episode's item takes the file.
+            self.sync(host, &lib.id).await?;
         }
         Ok(())
     }
 
     /// Moves a fetched episode to where it is kept: the module's own file, the library's, and the
     /// library's item of it.
-    async fn put_away(
-        &self,
-        host: &HostClient,
-        p: &Podcast,
-        lib: &Lib,
-        e: &Episode,
-        name: &str,
-        part: &Path,
-    ) -> Res<(String, String, String)> {
+    async fn put_away(&self, host: &HostClient, p: &Podcast, lib: &Lib, e: &Episode, name: &str, part: &Path) -> Res<(String, String)> {
         if !e.explicit
-            && let Kept::Library(path, item) = library::keep_file(host, &lib.id, &Store::show_folder(&p.title), name, part).await?
+            && let Kept::Library(path) = library::keep_file(host, &lib.id, &Store::show_folder(&p.title), name, part).await?
         {
-            return Ok((String::new(), path, item));
+            return Ok((String::new(), path));
         }
         let dir = self.store.downloads(&p.title);
         tokio::fs::create_dir_all(&dir).await.map_err(|_| Fail::new(500, "the folder for episodes can't be made"))?;
@@ -602,7 +590,7 @@ impl App {
         let rel = to
             .strip_prefix(self.store.dir())
             .map_or_else(|_| to.to_string_lossy().into_owned(), |r| r.to_string_lossy().replace('\\', "/"));
-        Ok((rel, String::new(), String::new()))
+        Ok((rel, String::new()))
     }
 
     /// Fetches an episode into a file of its own that nothing else reads yet: where, and how long.
@@ -658,7 +646,16 @@ impl App {
             self.store.read(|s| s.podcast(podcast).map(|p| p.library.clone())).ok_or_else(|| Fail::new(404, "no such podcast"))?;
         let e = self.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(|| Fail::new(404, "no such episode"))?;
         if !e.kept.is_empty() {
-            library::drop_file(host, &library, &e.kept).await?;
+            // The item lets go of the file first, so it keeps its id and its history when the file goes.
+            self.store.change_episode(podcast, hash, |x| x.kept.clear());
+            let gone = match self.sync(host, &library).await {
+                Ok(()) => library::drop_file(host, &library, &e.kept).await,
+                Err(f) => Err(f),
+            };
+            if let Err(f) = gone {
+                self.store.change_episode(podcast, hash, |x| x.kept.clone_from(&e.kept));
+                return Err(f);
+            }
         }
         if !e.file.is_empty() {
             let path = self.store.dir().join(&e.file);
@@ -672,7 +669,7 @@ impl App {
             }
         }
         self.store.change_episode(podcast, hash, |x| {
-            (x.file, x.kept, x.kept_item) = Default::default();
+            (x.file, x.kept) = Default::default();
             (x.size, x.auto) = (0, false);
         });
         Ok(())

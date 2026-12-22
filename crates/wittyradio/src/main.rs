@@ -40,7 +40,7 @@ async fn main() -> std::process::ExitCode {
         .job("podcasts-refresh", job("podcasts-refresh"))
         .job("radio-refresh", job("radio-refresh"))
         .event(witty::events::LIBRARY_REMOVED, routes::library_removed)
-        .event(witty::events::LIBRARY_ITEM_ADDED, routes::item_added)
+        .play(routes::play)
         .uninstall(routes::uninstall);
     let m = sources::NAMES.into_iter().fold(m, |m, name| m.source(name, src(name)));
     commands::NAMES.into_iter().fold(m, |m, name| m.command(name, cmd(name))).run().await

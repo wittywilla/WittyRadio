@@ -753,7 +753,14 @@
     {
       "op": "wittyradio:station.play",
       "label": "Play",
-      "description": "Plays a station (item: its number) in the app's own player."
+      "description": "Plays a station (item: its number) in the app's own player, where previous and next go through the list it was played from (params.list).",
+      "params": [
+        {
+          "name": "list",
+          "type": "string",
+          "label": "List"
+        }
+      ]
     },
     {
       "op": "wittyradio:station.favourite",
@@ -1720,6 +1727,7 @@
                     "op": "wittyradio:feed.import",
                     "upload": {
                       "name": "shows",
+                      "accept": [".opml", ".xml"],
                       "maxMb": 4
                     }
                   }
@@ -1906,6 +1914,7 @@
                     "op": "wittyradio:station.import",
                     "upload": {
                       "name": "playlist",
+                      "accept": [".m3u", ".m3u8", ".pls"],
                       "maxMb": 4
                     }
                   }

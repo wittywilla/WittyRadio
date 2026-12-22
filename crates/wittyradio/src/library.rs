@@ -105,6 +105,9 @@ fn episode_entry(p: &Podcast, e: &Episode) -> LibraryEntry {
         fields: fields(f),
         // The same age, as the server holds every item to a person's limit.
         rating: e.explicit.then(|| host::RatingValue { system: "us-tv".into(), value: "TV-MA".into() }),
+        // A downloaded episode is this item's file, not an item of its own.
+        file: Some(e.kept.clone()).filter(|k| !k.is_empty()),
+        ..LibraryEntry::default()
     }
 }
 
@@ -137,6 +140,7 @@ pub fn station_entries(state: &State, library: &str) -> Vec<LibraryEntry> {
                     ("overview", json!(cut(&s.overview, 1000))),
                 ]),
                 rating: None,
+                ..LibraryEntry::default()
             }
         })
         .collect()
@@ -151,9 +155,8 @@ pub async fn create(host: &HostClient, name: &str, kind: &str) -> Res<String> {
 /// Where a downloaded episode ended up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kept {
-    /// In the library's folder: its path there, and the item the server made of it (empty while it
-    /// is still looking at it).
-    Library(String, String),
+    /// In the library's folder, at this path.
+    Library(String),
     /// Nowhere: this server keeps no files for a module.
     Unsupported,
 }
@@ -168,8 +171,7 @@ pub async fn keep_file(host: &HostClient, library: &str, folder: &str, name: &st
     for n in 1..=MOST_NAMES {
         let path = if n == 1 { format!("{folder}/{name}") } else { format!("{folder}/{stem} ({n}).{ext}") };
         match witty::files::write_from(host, library, &path, from).await {
-            Ok(Written::Added(item)) => return Ok(Kept::Library(path, item.id)),
-            Ok(Written::Pending) => return Ok(Kept::Library(path, String::new())),
+            Ok(Written::Added(_) | Written::Pending) => return Ok(Kept::Library(path)),
             Err(p) if p.code == "WM4043" => {}
             Err(p) => {
                 return match (p.code.as_str(), p.status) {
@@ -194,44 +196,6 @@ pub async fn drop_file(host: &HostClient, library: &str, path: &str) -> Res<()> 
     }
 }
 
-/// Finds the items of the downloaded files again: the server gives a file its item when it has
-/// looked at it, which can be after the download, and a new one when it looks again.
-pub async fn find_kept(host: &HostClient, store: &Store, library: &str) {
-    let shows: Vec<i64> = store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
-    let kept: Vec<(i64, Episode)> =
-        shows.into_iter().flat_map(|p| store.episodes(p).into_iter().filter(|e| !e.kept.is_empty()).map(move |e| (p, e))).collect();
-    if kept.is_empty() {
-        return;
-    }
-    let known: Vec<String> = kept.iter().map(|(_, e)| e.kept_item.clone()).filter(|i| !i.is_empty()).collect();
-    let there = seen_items(host, &known).await;
-    if kept.iter().all(|(_, e)| there.contains(&e.kept_item)) {
-        return;
-    }
-    // A single file's path is its name, so a name that two files share says nothing.
-    let mut by_name: HashMap<String, Option<String>> = HashMap::new();
-    let mut q = ListItemsParams { library: Some(library.to_owned()), limit: Some(500), ..ListItemsParams::default() };
-    loop {
-        let Ok(page) = host.list_items(&q).await else { return };
-        for i in page.items {
-            if let Some(f) = i.files.first() {
-                by_name.entry(f.name.clone()).and_modify(|x| *x = None).or_insert(Some(i.id));
-            }
-        }
-        match page.next.filter(|n| !n.is_empty()) {
-            Some(n) => q.cursor = Some(n),
-            None => break,
-        }
-    }
-    for (podcast, e) in kept.iter().filter(|(_, e)| !there.contains(&e.kept_item)) {
-        let name = e.kept.rsplit('/').next().unwrap_or_default();
-        let item = by_name.get(name).cloned().flatten().unwrap_or_default();
-        if item != e.kept_item {
-            store.change_episode(*podcast, &e.hash, |x| x.kept_item = item);
-        }
-    }
-}
-
 /// Removes a library with its items. One that is gone already is as good.
 pub async fn delete(host: &HostClient, id: &str) -> Res<()> {
     match host.delete_library(id).await {
@@ -243,7 +207,15 @@ pub async fn delete(host: &HostClient, id: &str) -> Res<()> {
 
 /// Puts a library's items on the server, and says which item each is: path to id.
 pub async fn put(host: &HostClient, library: &str, entries: Vec<LibraryEntry>) -> Res<HashMap<String, String>> {
-    let ids = host.put_library_items(library, &entries).await?;
+    let ids = match host.put_library_items(library, &entries).await {
+        // A file that is named and no longer there refuses the whole set. The items go without
+        // their files rather than not at all.
+        Err(p) if p.code == "WM4059" => {
+            let bare: Vec<LibraryEntry> = entries.into_iter().map(|e| LibraryEntry { file: None, ..e }).collect();
+            host.put_library_items(library, &bare).await?
+        }
+        other => other?,
+    };
     Ok(ids.into_iter().map(|i| (i.path, i.id)).collect())
 }
 
@@ -367,9 +339,6 @@ pub async fn sync(host: &HostClient, client: &Client, store: &Store, library: &s
                 }
             }
         });
-    }
-    if kind == PODCASTS {
-        find_kept(host, store, library).await;
     }
     pictures(host, client, store, library).await;
     Ok(())

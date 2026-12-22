@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use witty::{
     Cx,
-    module::{Event, SourceAnswer, SourceRequest, Uninstall},
+    module::{Event, PlayOpen, Playing, SourceAnswer, SourceRequest, Uninstall},
     web::{HeaderMap, IntoResponse, Path, Query, Response, Router, StatusCode, get, header},
 };
 
@@ -142,6 +142,23 @@ async fn station_hls(cx: Cx, Path(id): Path<i64>, Query(q): Query<Ticket>, heade
     relay::station_part(&a, &who.id, &h, id, &q.u, range_of(&headers).as_deref(), (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
 }
 
+/// What plays now, for the app's player: the song is the line under the station's name. 204 when
+/// there is nothing new to say.
+async fn stream_now(cx: Cx, Path(id): Path<i64>) -> Result<Response, Fail> {
+    let (a, _who, h) = gate(&cx).await?;
+    let n = relay::station_now(&a, &h, id).await?;
+    if !n.live || n.title.is_empty() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    Ok(reply(200, &witty::module::NowPlaying { subtitle: Some(n.title), ..witty::module::NowPlaying::default() }))
+}
+
+/// What the app's own player plays for an item or a key of this module's.
+pub async fn play(cx: Cx, body: PlayOpen) -> Result<Playing, witty::Problem> {
+    let (a, who, h) = gate(&cx).await.map_err(|f| f.problem())?;
+    crate::play::open(&a, &who, &h, &body).await.map_err(|f| f.problem())
+}
+
 async fn episode_stream(cx: Cx, Path((podcast, hash)): Path<(i64, String)>, headers: HeaderMap) -> Result<Response, Fail> {
     let (a, who, h) = gate(&cx).await?;
     relay::episode_stream(&a, &who.id, &h, podcast, &hash, range_of(&headers).as_deref()).await
@@ -177,7 +194,8 @@ pub fn router() -> Router {
         .route("/stations", get(stations))
         .route("/stations/{id}/now", get(now))
         .route("/stations/{id}/stream", get(station_stream))
-        .route("/stations/{id}/hls", get(station_hls))
+        .route("/stations/{id}/stream/hls", get(station_hls))
+        .route("/stations/{id}/stream/now", get(stream_now))
         .route("/episodes/{podcast}/{hash}/stream", get(episode_stream))
 }
 
@@ -188,18 +206,6 @@ pub async fn source(cx: Cx, name: &'static str, req: SourceRequest) -> Result<So
     let h = hosts_of(&cx);
     let keys = if name == sources::PODCAST_SEARCH { podcast_keys(&cx, who.admin).await } else { None };
     a.answer(&who, &settings_of(&cx).await, &h, keys, name, &req).await.map_err(|f| f.problem())
-}
-
-/// `library.item.added`: the server has looked at a downloaded episode, so it has its item now.
-pub async fn item_added(cx: Cx, e: Event) -> Result<(), witty::Problem> {
-    let a = app().map_err(|f| f.problem())?;
-    if let Some(id) = e.data.get("library").and_then(|v| v.as_str())
-        && a.store.read(|s| s.library(id).is_some_and(|l| l.kind == crate::library::PODCASTS))
-        && a.waits_for_items(id)
-    {
-        crate::library::find_kept(cx.host_as_module(), &a.store, id).await;
-    }
-    Ok(())
 }
 
 /// `library.removed`: what the module kept for that library goes with it.
