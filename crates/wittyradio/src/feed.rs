@@ -179,4 +179,25 @@ mod tests {
             ("C", "opus", "https://a.example/c.ogg")
         );
     }
+
+    #[test]
+    fn a_feed_reads_no_file_and_grows_no_text_through_its_entities() {
+        let dir = std::env::temp_dir().join(format!("wittyradio-entity-{}", std::process::id()));
+        std::fs::write(&dir, "TOP SECRET").unwrap();
+        let at = dir.to_string_lossy().replace('\\', "/");
+        let doc = format!(
+            r#"<!DOCTYPE x [<!ENTITY e SYSTEM "file:///{at}">]><rss version="2.0"><channel><title>a&e;b</title>
+            <item><title>c&e;d</title><enclosure url="https://a.example/c.mp3" type="audio/mpeg"/></item></channel></rss>"#
+        );
+        let read = parse(doc.as_bytes());
+        std::fs::remove_file(&dir).unwrap();
+        assert!(!format!("{read:?}").contains("SECRET"), "{read:?}");
+        // Ten names, each ten of the one before: a billion letters, if they were written out.
+        let mut names = String::from("<!ENTITY l0 \"lol\">");
+        for n in 1..10 {
+            names += &format!("<!ENTITY l{n} \"{}\">", format!("&l{};", n - 1).repeat(10));
+        }
+        let doc = format!(r#"<!DOCTYPE x [{names}]><rss version="2.0"><channel><title>T&l9;</title></channel></rss>"#);
+        assert!(parse(doc.as_bytes()).map_or(0, |f| f.title.len()) < 100);
+    }
 }
