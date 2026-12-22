@@ -9,4 +9,13 @@ Built with WittyModule 0e5b989.
 
 Ported to module API 7, in Rust, for servers 0.10.0-alpha and newer. A library of shows and a library of stations are libraries of the server that this module holds, with their episodes and stations as items; the server draws their pages and decides who sees what. What the module adds is screens (SDUI 9) for following a show, finding a station in the directory, adding one by address or playlist, and seeing how a station is doing, and relay routes that play a station or an episode through the server.
 
-Everything the 0.9 version did is kept: feeds read every two hours, episodes downloaded without ever replacing a file, feeds and streams reached only on the internet, song titles taken out of a stream, HLS rewritten so it stops growing, and the station directory with its limits. The 0.9 pages for podcast search (which used a directory run by a company) are not carried over. What was kept by the 0.9 version is not carried over.
+Everything the 0.9 version did is kept: feeds read every two hours, episodes downloaded without ever replacing a file, feeds and streams reached only on the internet, song titles taken out of a stream, HLS rewritten so it stops growing, and the station directory with its limits. What was kept by the 0.9 version is not carried over.
+
+New since the port:
+
+- Podcasts and radio libraries have pages of their own on every app: continue listening, new episodes, favourite and recently played stations, and search with genres, countries and languages.
+- Pages for a show, an episode and a station, with play, start again, played or not, favourite, stations like this one, and why a station is off the air.
+- Find a show by name, by its feed's address, or bring them from another podcast app as an OPML file; save the list as one.
+- Downloaded episodes go into the library's folder. A show can download its newest episodes by itself and remove the older ones, and a download can be removed.
+- Add stations by searching the free directory by genre, country and language, 30 at a time, and from a playlist file.
+- The server makes sure that only the internet is reached (`network.internet`), and the feeds are first read a minute after the start.
