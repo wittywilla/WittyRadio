@@ -159,7 +159,9 @@ fn id3_text(b: &[u8]) -> String {
             (big, body) = (true, &body[2..]);
         }
         let units: Vec<u16> = body
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| if big { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) })
             .take_while(|c| *c != 0)
             .collect();

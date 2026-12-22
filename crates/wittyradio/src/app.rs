@@ -392,7 +392,7 @@ impl App {
             return Ok(());
         }
         let keep = self.tuning.keep_free;
-        let room = |d: &Path| fs4::available_space(d).map_or(u64::MAX, |n| n);
+        let room = |d: &Path| fs4::available_space(d).unwrap_or(u64::MAX);
         // The folder doesn't exist yet, so look where it would be made.
         let probe = if dir.exists() { dir.clone() } else { self.store.dir().to_owned() };
         if room(&probe) < keep {
