@@ -1,0 +1,2034 @@
+{
+  "$schema": "https://schemas.wittymediaserver.com/sdui/9/module-ui.json",
+  "sdui": 9,
+  "module": "wittyradio",
+  "theme": {
+    "label": "Radio and podcasts",
+    "tokens": {
+      "accent": "#7F46B8"
+    }
+  },
+  "sources": [
+    {
+      "type": "wittyradio.podcasts",
+      "label": "Podcasts",
+      "description": "The shows this profile can see (those with an episode it may see), by name, each opening its page.",
+      "icon": "podcast",
+      "yields": [
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": true,
+      "title": "Podcasts",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.episodes",
+      "label": "Episodes of a show",
+      "description": "One show's episodes, newest first, those this profile may see, with how much of each it has heard.",
+      "icon": "podcast",
+      "yields": [
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": true,
+      "title": "Episodes",
+      "params": [
+        {
+          "name": "podcast",
+          "type": "ref",
+          "label": "Show",
+          "help": "$item on its page.",
+          "required": true
+        },
+        {
+          "name": "show",
+          "type": "enum",
+          "label": "Which",
+          "default": "",
+          "options": [
+            {
+              "value": "",
+              "label": "Every episode"
+            },
+            {
+              "value": "unplayed",
+              "label": "Not played"
+            },
+            {
+              "value": "downloaded",
+              "label": "Downloaded"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.continue",
+      "label": "Continue listening",
+      "description": "The episodes this profile is part-way through, the last played first. A press goes on with one.",
+      "icon": "podcast",
+      "yields": [
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": true,
+      "title": "Continue listening",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.latest",
+      "label": "New episodes",
+      "description": "The newest episodes of the shows followed, those this profile hasn't played.",
+      "icon": "podcast",
+      "yields": [
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": true,
+      "title": "New episodes",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.episode",
+      "label": "An episode",
+      "description": "One episode: play, start again, played or not, and for an administrator its download.",
+      "icon": "podcast",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Episode",
+      "params": [
+        {
+          "name": "episode",
+          "type": "ref",
+          "label": "Episode",
+          "help": "$item on its page.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.stations",
+      "label": "Stations",
+      "description": "The stations this profile can see: all of them (those off the air last), its favourites, the ones it played last, or those like one. With filterable they follow the page's search, genre and tag (country:<name>, language:<name>).",
+      "icon": "radio",
+      "yields": [
+        "channel"
+      ],
+      "cardStyle": "channel",
+      "paged": true,
+      "title": "Stations",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        },
+        {
+          "name": "show",
+          "type": "enum",
+          "label": "Which",
+          "default": "",
+          "options": [
+            {
+              "value": "",
+              "label": "Every station"
+            },
+            {
+              "value": "favourites",
+              "label": "Favourites"
+            },
+            {
+              "value": "recent",
+              "label": "Recently played"
+            },
+            {
+              "value": "like",
+              "label": "Like the station"
+            }
+          ]
+        },
+        {
+          "name": "station",
+          "type": "ref",
+          "label": "Station",
+          "help": "$item on its page."
+        },
+        {
+          "name": "filterable",
+          "type": "bool",
+          "label": "Follows the page's search and filters"
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.station",
+      "label": "A station",
+      "description": "One station: what it plays now, how it is doing, favourite, its web page, and for an administrator Check, Look up and Remove.",
+      "icon": "radio",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Station",
+      "params": [
+        {
+          "name": "station",
+          "type": "ref",
+          "label": "Station",
+          "help": "$item on its page.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.stationGenres",
+      "label": "A station's genres",
+      "description": "The genres of one station, each opening its library's stations of that genre.",
+      "icon": "filter",
+      "yields": [
+        "genre"
+      ],
+      "cardStyle": "chip",
+      "paged": false,
+      "title": "Genres",
+      "params": [
+        {
+          "name": "station",
+          "type": "ref",
+          "label": "Station",
+          "help": "$item on its page.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.about",
+      "label": "About a station, a show or an episode",
+      "description": "One card: its picture, what it is about, and the buttons that play it.",
+      "icon": "info",
+      "yields": [
+        "channel",
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": false,
+      "title": "About",
+      "params": [
+        {
+          "name": "station",
+          "type": "ref",
+          "label": "Station",
+          "help": "$item on its page."
+        },
+        {
+          "name": "podcast",
+          "type": "ref",
+          "label": "Show",
+          "help": "$item on its page."
+        },
+        {
+          "name": "episode",
+          "type": "ref",
+          "label": "Episode",
+          "help": "$item on its page."
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.choices",
+      "label": "Genres, countries or languages of a library",
+      "description": "What a radio library's stations can be narrowed to. Choosing one keeps the page's other filters; choosing it again takes it away.",
+      "icon": "filter",
+      "yields": [
+        "genre"
+      ],
+      "cardStyle": "chip",
+      "paged": false,
+      "title": "Genres",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library.",
+          "required": true
+        },
+        {
+          "name": "by",
+          "type": "enum",
+          "label": "By",
+          "default": "genre",
+          "options": [
+            {
+              "value": "genre",
+              "label": "Genre"
+            },
+            {
+              "value": "country",
+              "label": "Country"
+            },
+            {
+              "value": "language",
+              "label": "Language"
+            }
+          ]
+        },
+        {
+          "name": "filterable",
+          "type": "bool",
+          "label": "Follows the page's search and filters"
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.notes",
+      "label": "What to know about a library",
+      "description": "Nothing in it yet, nothing that matches, stations off the air, shows being added.",
+      "icon": "info",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Notes",
+      "params": [
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        },
+        {
+          "name": "filterable",
+          "type": "bool",
+          "label": "Follows the page's search and filters"
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.directory",
+      "label": "Stations of the directory",
+      "description": "Administrators: stations of the free community directory, 30 at a time, by words, genre, country and language, each with Add.",
+      "icon": "search",
+      "yields": [
+        "channel"
+      ],
+      "cardStyle": "channel",
+      "paged": true,
+      "title": "Found",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words",
+          "help": "$name on the page.",
+          "maxLength": 100
+        },
+        {
+          "name": "genre",
+          "type": "string",
+          "label": "Genre",
+          "help": "$item on the page.",
+          "maxLength": 100
+        },
+        {
+          "name": "place",
+          "type": "string",
+          "label": "Country and language",
+          "help": "A country's code and a language with | between them, $of on the page.",
+          "maxLength": 100
+        },
+        {
+          "name": "library",
+          "type": "library",
+          "label": "Library",
+          "help": "$library on a library's page; empty for every library."
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.libraries",
+      "label": "Libraries",
+      "description": "Administrators: the libraries of shows and of stations, with what can be done to each.",
+      "icon": "folder",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Libraries"
+    },
+    {
+      "type": "wittyradio.subscribeForm",
+      "label": "Follow a show: controls",
+      "description": "Administrators: the controls that follow a show by its feed's address.",
+      "icon": "plus",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "A show"
+    },
+    {
+      "type": "wittyradio.showsForm",
+      "label": "Shows from another app: controls",
+      "description": "Administrators: the control that takes the text of an OPML file.",
+      "icon": "list",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Shows from another app"
+    },
+    {
+      "type": "wittyradio.stationForm",
+      "label": "Add a station: controls",
+      "description": "Administrators: the controls that add a station by its stream's address.",
+      "icon": "plus",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "A station"
+    },
+    {
+      "type": "wittyradio.importForm",
+      "label": "Stations of a playlist: controls",
+      "description": "Administrators: the control that takes the text of an M3U or PLS playlist.",
+      "icon": "list",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "A playlist"
+    },
+    {
+      "type": "wittyradio.searchForm",
+      "label": "Search the directory: controls",
+      "description": "Administrators: words, genre, country and language to look for in the station directory.",
+      "icon": "search",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Search",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words",
+          "help": "$name on the page.",
+          "maxLength": 100
+        },
+        {
+          "name": "genre",
+          "type": "string",
+          "label": "Genre",
+          "help": "$item on the page.",
+          "maxLength": 100
+        },
+        {
+          "name": "place",
+          "type": "string",
+          "label": "Country and language",
+          "help": "$of on the page.",
+          "maxLength": 100
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.libraryForm",
+      "label": "Make a library: controls",
+      "description": "Administrators: the controls that make a library.",
+      "icon": "folder",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "A library"
+    },
+    {
+      "type": "wittyradio.showForm",
+      "label": "How a show is kept: controls",
+      "description": "Administrators: how many of a show's newest episodes are downloaded, and whether older ones go.",
+      "icon": "download",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Downloads",
+      "params": [
+        {
+          "name": "podcast",
+          "type": "ref",
+          "label": "Show",
+          "help": "$item on its page.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.show",
+      "label": "What can be done to a show",
+      "description": "Administrators: read its feed now, stop following it, or follow it again.",
+      "icon": "settings",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "This show",
+      "params": [
+        {
+          "name": "podcast",
+          "type": "ref",
+          "label": "Show",
+          "help": "$item on its page.",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.podcastSearch",
+      "label": "Shows of the podcast directory",
+      "description": "Administrators: shows found by name, each with Follow.",
+      "icon": "search",
+      "yields": [
+        "podcast"
+      ],
+      "cardStyle": "square",
+      "paged": true,
+      "title": "Found",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words",
+          "help": "$name on the page.",
+          "maxLength": 100
+        }
+      ]
+    },
+    {
+      "type": "wittyradio.showSearchForm",
+      "label": "Search for a show: control",
+      "description": "Administrators: the control that searches for a show.",
+      "icon": "search",
+      "yields": [
+        "view"
+      ],
+      "cardStyle": "tile",
+      "paged": false,
+      "title": "Search",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words",
+          "help": "$name on the page.",
+          "maxLength": 100
+        }
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "op": "wittyradio:library.add",
+      "label": "Make a library",
+      "description": "Administrators: makes a library (params.name; params.kind, podcasts or radio).",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "label": "Name",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "label": "Kind"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:library.remove",
+      "label": "Remove the library",
+      "description": "Administrators: removes a library (item) with every show or station in it and its downloaded episodes."
+    },
+    {
+      "op": "wittyradio:library.readonly",
+      "label": "Read-only",
+      "description": "Administrators: says whether a library of shows (item) keeps downloaded episodes (params.value from a switch, or params.readOnly).",
+      "params": [
+        {
+          "name": "value",
+          "type": "bool",
+          "label": "Read-only"
+        },
+        {
+          "name": "readOnly",
+          "type": "bool",
+          "label": "Read-only"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:library.open",
+      "label": "Open the library",
+      "description": "Opens a library (item) with no search and no filters."
+    },
+    {
+      "op": "wittyradio:library.check",
+      "label": "Check every station",
+      "description": "Administrators: tries every station of a radio library (item) in the background and records how each is."
+    },
+    {
+      "op": "wittyradio:feed.subscribe",
+      "label": "Follow",
+      "description": "Administrators: follows a show by its feed's address (params.url; params.library, the first library of shows when empty; params.stay to stay on the page).",
+      "params": [
+        {
+          "name": "url",
+          "type": "string",
+          "label": "Web address",
+          "required": true
+        },
+        {
+          "name": "library",
+          "type": "string",
+          "label": "Library"
+        },
+        {
+          "name": "stay",
+          "type": "bool",
+          "label": "Stay on the page"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:feed.follow",
+      "label": "Follow again",
+      "description": "Administrators: follows a show (item) again whose downloads were kept."
+    },
+    {
+      "op": "wittyradio:feed.import",
+      "label": "Add these shows",
+      "description": "Administrators: follows the shows of an OPML file, sent as a file (params.upload) or as text (params.opml).",
+      "params": [
+        {
+          "name": "opml",
+          "type": "string",
+          "label": "List of shows"
+        },
+        {
+          "name": "upload",
+          "type": "string",
+          "label": "File"
+        },
+        {
+          "name": "library",
+          "type": "string",
+          "label": "Library"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:feed.dismiss",
+      "label": "Dismiss",
+      "description": "Administrators: the note about shows that weren't added has been read."
+    },
+    {
+      "op": "wittyradio:feed.update",
+      "label": "Change how it is kept",
+      "description": "Administrators: how many of a show's (item) newest episodes are downloaded by themselves (params.autoDownload, 0 to 50), and whether older ones go (params.tidy).",
+      "params": [
+        {
+          "name": "autoDownload",
+          "type": "int",
+          "label": "Newest episodes downloaded"
+        },
+        {
+          "name": "tidy",
+          "type": "bool",
+          "label": "Remove older ones"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:feed.refresh",
+      "label": "Check for new episodes",
+      "description": "Administrators: reads a show's (item) feed again."
+    },
+    {
+      "op": "wittyradio:feed.unsubscribe",
+      "label": "Stop following",
+      "description": "Administrators: stops following a show (item); what was downloaded stays."
+    },
+    {
+      "op": "wittyradio:podcast.search",
+      "label": "Search for a show",
+      "description": "Administrators: searches for a show to follow (params.q) and opens the results; a web address opens the form for one.",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words to look for",
+          "required": true
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:episode.play",
+      "label": "Play",
+      "description": "Plays an episode (item: the show's number, a colon, the episode's short name) in the app's own player, from where the person got to, or from the start (params.restart).",
+      "params": [
+        {
+          "name": "restart",
+          "type": "bool",
+          "label": "From the start"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:episode.played",
+      "label": "Played",
+      "description": "Marks an episode (item) played or not for the person asking (params.value from a switch, or params.done).",
+      "params": [
+        {
+          "name": "value",
+          "type": "bool",
+          "label": "Played"
+        },
+        {
+          "name": "done",
+          "type": "bool",
+          "label": "Played"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:episode.download",
+      "label": "Download",
+      "description": "Administrators: downloads an episode (item) into the library's folder, in the background."
+    },
+    {
+      "op": "wittyradio:episode.remove",
+      "label": "Remove the download",
+      "description": "Administrators: removes an episode's (item) downloaded file."
+    },
+    {
+      "op": "wittyradio:station.play",
+      "label": "Play",
+      "description": "Plays a station (item: its number) in the app's own player."
+    },
+    {
+      "op": "wittyradio:station.favourite",
+      "label": "Favourite",
+      "description": "Makes a station (item) a favourite of the person asking, or not (params.value from a switch, or params.on).",
+      "params": [
+        {
+          "name": "value",
+          "type": "bool",
+          "label": "Favourite"
+        },
+        {
+          "name": "on",
+          "type": "bool",
+          "label": "Favourite"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:station.add",
+      "label": "Add the station",
+      "description": "Administrators: adds a station by its stream address (params.url, name, genre, library).",
+      "params": [
+        {
+          "name": "url",
+          "type": "string",
+          "label": "Stream address",
+          "required": true
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "label": "Name"
+        },
+        {
+          "name": "genre",
+          "type": "string",
+          "label": "Genre"
+        },
+        {
+          "name": "library",
+          "type": "string",
+          "label": "Library"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:station.import",
+      "label": "Add these stations",
+      "description": "Administrators: adds the stations of an M3U or PLS playlist, sent as a file (params.upload) or as text (params.playlist).",
+      "params": [
+        {
+          "name": "playlist",
+          "type": "string",
+          "label": "Playlist"
+        },
+        {
+          "name": "upload",
+          "type": "string",
+          "label": "File"
+        },
+        {
+          "name": "library",
+          "type": "string",
+          "label": "Library"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:station.remove",
+      "label": "Remove",
+      "description": "Administrators: removes a station (item: its number)."
+    },
+    {
+      "op": "wittyradio:station.check",
+      "label": "Check it now",
+      "description": "Administrators: tries a station's (item) stream and records how it is."
+    },
+    {
+      "op": "wittyradio:station.lookup",
+      "label": "Look it up",
+      "description": "Administrators: fills in what the directory knows of a station (item); one added by its address is looked up by it, when it holds no key."
+    },
+    {
+      "op": "wittyradio:directory.add",
+      "label": "Add",
+      "description": "Administrators: adds a station of the directory (item: its directory id; params.library).",
+      "params": [
+        {
+          "name": "library",
+          "type": "string",
+          "label": "Library"
+        }
+      ]
+    },
+    {
+      "op": "wittyradio:directory.search",
+      "label": "Search",
+      "description": "Administrators: searches the station directory (params.q, genre, country, language) and opens the results.",
+      "params": [
+        {
+          "name": "q",
+          "type": "string",
+          "label": "Words to look for"
+        },
+        {
+          "name": "genre",
+          "type": "string",
+          "label": "Genre"
+        },
+        {
+          "name": "country",
+          "type": "string",
+          "label": "Country"
+        },
+        {
+          "name": "language",
+          "type": "string",
+          "label": "Language"
+        }
+      ]
+    }
+  ],
+  "navigation": [
+    {
+      "id": "wittyradio",
+      "label": "Radio",
+      "icon": "radio",
+      "type": "page",
+      "page": "wittyradio",
+      "placement": {
+        "desktop": "more",
+        "phone": "more",
+        "tablet": "more",
+        "tv": "more",
+        "web": "more"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "/radio/{item}",
+      "page": "wittyradio-station",
+      "params": {
+        "item": "{item}",
+        "name": "?name"
+      }
+    },
+    {
+      "pattern": "/podcast/{item}",
+      "page": "wittyradio-podcast",
+      "params": {
+        "item": "{item}",
+        "name": "?name"
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "wittyradio",
+      "kind": "custom",
+      "title": "Radio and podcasts",
+      "icon": "radio",
+      "scope": "wittyradio",
+      "description": "Podcasts and stations on every app: what this profile is part-way through, what is new, its favourites, and every show and station it can see. For an administrator, how to follow a show, add stations and manage the libraries.",
+      "sections": [
+        {
+          "id": "continue",
+          "component": "Shelf",
+          "props": {
+            "title": "Continue listening",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.continue"
+          }
+        },
+        {
+          "id": "latest",
+          "component": "Shelf",
+          "props": {
+            "title": "New episodes",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.latest"
+          }
+        },
+        {
+          "id": "favourites",
+          "component": "Shelf",
+          "props": {
+            "title": "Favourite stations",
+            "cardStyle": "channel",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "show": "favourites"
+          }
+        },
+        {
+          "id": "recent",
+          "component": "Shelf",
+          "props": {
+            "title": "Recently played stations",
+            "cardStyle": "channel",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "show": "recent"
+          }
+        },
+        {
+          "id": "podcasts",
+          "component": "Shelf",
+          "props": {
+            "title": "Podcasts",
+            "cardStyle": "square",
+            "empty": "message",
+            "emptyText": "No podcasts yet",
+            "emptyHint": "An administrator follows shows. Their episodes appear here.",
+            "emptyAction": {
+              "label": "Find a show",
+              "to": "/page/wittyradio-find-show",
+              "when": {
+                "admin": true
+              }
+            },
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.podcasts"
+          }
+        },
+        {
+          "id": "more",
+          "component": "List",
+          "props": {
+            "title": "Manage"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "findshow",
+              "component": "ListItem",
+              "props": {
+                "icon": "search",
+                "title": "Find a show",
+                "subtitle": "By name, by its feed's address, or from another app.",
+                "to": "/page/wittyradio-find-show"
+              }
+            },
+            {
+              "id": "add",
+              "component": "ListItem",
+              "props": {
+                "icon": "plus",
+                "title": "Add stations",
+                "subtitle": "From the free directory, by address, or from a playlist.",
+                "to": "/page/wittyradio-add"
+              }
+            },
+            {
+              "id": "libraries",
+              "component": "ListItem",
+              "props": {
+                "icon": "folder",
+                "title": "Libraries",
+                "subtitle": "Make a library, make one read-only, or check its stations.",
+                "to": "/page/wittyradio-libraries"
+              }
+            }
+          ]
+        },
+        {
+          "id": "stations",
+          "component": "Grid",
+          "props": {
+            "title": "Stations",
+            "cardStyle": "channel",
+            "empty": "message",
+            "emptyText": "No stations yet",
+            "emptyHint": "An administrator adds stations. They appear here.",
+            "emptyAction": {
+              "label": "Add stations",
+              "to": "/page/wittyradio-add",
+              "when": {
+                "admin": true
+              }
+            }
+          },
+          "source": {
+            "type": "wittyradio.stations"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-shows",
+      "kind": "library",
+      "title": "{library}",
+      "icon": "podcast",
+      "scope": "wittyradio",
+      "description": "A podcasts library on every app: what this profile is part-way through, what is new, and every show it can see.",
+      "match": {
+        "libraryKind": "podcasts"
+      },
+      "sections": [
+        {
+          "id": "notes",
+          "component": "List",
+          "props": {
+            "focusable": true
+          },
+          "source": {
+            "type": "wittyradio.notes",
+            "library": "$library"
+          }
+        },
+        {
+          "id": "continue",
+          "component": "Shelf",
+          "props": {
+            "title": "Continue listening",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.continue",
+            "library": "$library"
+          }
+        },
+        {
+          "id": "latest",
+          "component": "Shelf",
+          "props": {
+            "title": "New episodes",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.latest",
+            "library": "$library"
+          }
+        },
+        {
+          "id": "manage",
+          "component": "Stack",
+          "props": {
+            "direction": "row"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "find",
+              "component": "Button",
+              "props": {
+                "label": "Find a show",
+                "icon": "search",
+                "to": "/page/wittyradio-find-show"
+              }
+            },
+            {
+              "id": "export",
+              "component": "Button",
+              "props": {
+                "label": "Save the list of shows",
+                "icon": "download",
+                "variant": "ghost",
+                "download": "/api/v2/modules/wittyradio/podcasts.opml",
+                "filename": "podcasts.opml"
+              }
+            }
+          ]
+        },
+        {
+          "id": "shows",
+          "component": "Grid",
+          "props": {
+            "title": "Shows",
+            "cardStyle": "square",
+            "empty": "message",
+            "emptyText": "Shows appear here once one is followed."
+          },
+          "source": {
+            "type": "wittyradio.podcasts",
+            "library": "$library"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-stations",
+      "kind": "library",
+      "title": "{library}",
+      "icon": "radio",
+      "scope": "wittyradio",
+      "description": "A radio library on every app: this profile's favourites, what it played last, and every station, with search and filters by genre, country and language. Stations off the air come last.",
+      "match": {
+        "libraryKind": "radio"
+      },
+      "sections": [
+        {
+          "id": "search",
+          "component": "SearchBox",
+          "props": {
+            "placeholder": "Search the stations",
+            "target": "all"
+          }
+        },
+        {
+          "id": "notes",
+          "component": "List",
+          "props": {
+            "focusable": true
+          },
+          "source": {
+            "type": "wittyradio.notes",
+            "library": "$library",
+            "filterable": true
+          }
+        },
+        {
+          "id": "favourites",
+          "component": "Shelf",
+          "props": {
+            "title": "Favourites",
+            "cardStyle": "channel",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "library": "$library",
+            "show": "favourites"
+          }
+        },
+        {
+          "id": "recent",
+          "component": "Shelf",
+          "props": {
+            "title": "Recently played",
+            "cardStyle": "channel",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "library": "$library",
+            "show": "recent"
+          }
+        },
+        {
+          "id": "genres",
+          "component": "Shelf",
+          "props": {
+            "title": "Genres",
+            "cardStyle": "chip",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.choices",
+            "library": "$library",
+            "by": "genre",
+            "filterable": true
+          }
+        },
+        {
+          "id": "countries",
+          "component": "Shelf",
+          "props": {
+            "title": "Countries",
+            "cardStyle": "chip",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.choices",
+            "library": "$library",
+            "by": "country",
+            "filterable": true
+          }
+        },
+        {
+          "id": "languages",
+          "component": "Shelf",
+          "props": {
+            "title": "Languages",
+            "cardStyle": "chip",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.choices",
+            "library": "$library",
+            "by": "language",
+            "filterable": true
+          }
+        },
+        {
+          "id": "manage",
+          "component": "Stack",
+          "props": {
+            "direction": "row"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "add",
+              "component": "Button",
+              "props": {
+                "label": "Add stations",
+                "icon": "plus",
+                "to": "/page/wittyradio-add"
+              }
+            },
+            {
+              "id": "check",
+              "component": "Button",
+              "props": {
+                "label": "Check every station",
+                "icon": "history",
+                "variant": "ghost",
+                "op": "wittyradio:library.check",
+                "item": "$library"
+              }
+            }
+          ]
+        },
+        {
+          "id": "all",
+          "component": "Grid",
+          "props": {
+            "title": "All stations",
+            "cardStyle": "channel",
+            "empty": "message",
+            "emptyText": "No stations to show",
+            "emptyHint": "If you searched or chose a filter, clear it to see every station.",
+            "emptyAction": {
+              "label": "Show every station",
+              "op": "wittyradio:library.open",
+              "item": "$library"
+            }
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "library": "$library",
+            "filterable": true
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-podcast",
+      "kind": "custom",
+      "title": "{name}",
+      "icon": "podcast",
+      "scope": "wittyradio",
+      "description": "One show on every app: what it is about, its episodes with how much this profile has heard, and for an administrator what is downloaded and stopping following it. Opened at /podcast/<its number>?name=<its title>.",
+      "sections": [
+        {
+          "id": "about",
+          "component": "Shelf",
+          "props": {
+            "cardStyle": "square",
+            "cardSize": "l",
+            "seeAll": "never",
+            "detail": true,
+            "title": "About"
+          },
+          "source": {
+            "type": "wittyradio.about",
+            "podcast": "$item"
+          }
+        },
+        {
+          "id": "lists",
+          "component": "Tabs",
+          "props": {
+            "default": "every",
+            "style": "segments"
+          },
+          "children": [
+            {
+              "id": "every",
+              "component": "Tab",
+              "props": {
+                "label": "Episodes",
+                "icon": "podcast"
+              },
+              "children": [
+                {
+                  "id": "episodes",
+                  "component": "List",
+                  "props": {
+                    "focusable": true,
+                    "empty": "message",
+                    "emptyText": "No episodes here. The show may have been removed."
+                  },
+                  "source": {
+                    "type": "wittyradio.episodes",
+                    "podcast": "$item"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "unplayed",
+              "component": "Tab",
+              "props": {
+                "label": "Not played",
+                "icon": "clock"
+              },
+              "children": [
+                {
+                  "id": "episodes-unplayed",
+                  "component": "List",
+                  "props": {
+                    "focusable": true,
+                    "empty": "message",
+                    "emptyText": "Every episode is played."
+                  },
+                  "source": {
+                    "type": "wittyradio.episodes",
+                    "podcast": "$item",
+                    "show": "unplayed"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "downloaded",
+              "component": "Tab",
+              "props": {
+                "label": "Downloaded",
+                "icon": "download"
+              },
+              "children": [
+                {
+                  "id": "episodes-downloaded",
+                  "component": "List",
+                  "props": {
+                    "focusable": true,
+                    "empty": "message",
+                    "emptyText": "No downloaded episodes. The rest play from the show's own server."
+                  },
+                  "source": {
+                    "type": "wittyradio.episodes",
+                    "podcast": "$item",
+                    "show": "downloaded"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "keep",
+          "component": "Form",
+          "props": {
+            "title": "Downloads",
+            "op": "wittyradio:feed.update",
+            "submitLabel": "Save",
+            "item": "$item"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "keep-rows",
+              "component": "List",
+              "source": {
+                "type": "wittyradio.showForm",
+                "podcast": "$item"
+              }
+            }
+          ]
+        },
+        {
+          "id": "actions",
+          "component": "List",
+          "props": {
+            "focusable": true,
+            "title": "This show"
+          },
+          "source": {
+            "type": "wittyradio.show",
+            "podcast": "$item"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-episode",
+      "kind": "custom",
+      "title": "{name}",
+      "icon": "podcast",
+      "scope": "wittyradio",
+      "description": "One episode on every app: what it is about, play, start again, played or not, and for an administrator its download. Opened with ?item=<the show's number>:<its short name>&name=<its title>.",
+      "sections": [
+        {
+          "id": "about",
+          "component": "Shelf",
+          "props": {
+            "cardStyle": "square",
+            "cardSize": "l",
+            "seeAll": "never",
+            "detail": true,
+            "title": "About"
+          },
+          "source": {
+            "type": "wittyradio.about",
+            "episode": "$item"
+          }
+        },
+        {
+          "id": "details",
+          "component": "List",
+          "props": {
+            "focusable": true,
+            "empty": "message",
+            "emptyText": "This episode can't be found."
+          },
+          "source": {
+            "type": "wittyradio.episode",
+            "episode": "$item"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-station",
+      "kind": "custom",
+      "title": "{name}",
+      "icon": "radio",
+      "scope": "wittyradio",
+      "description": "One station on every app: play it, make it a favourite, what it plays now, how it is doing, stations like it, and for an administrator Check, Look up and Remove. Opened at /radio/<its number>?name=<its name>.",
+      "sections": [
+        {
+          "id": "about",
+          "component": "Shelf",
+          "props": {
+            "cardStyle": "square",
+            "cardSize": "l",
+            "seeAll": "never",
+            "detail": true,
+            "title": "About"
+          },
+          "source": {
+            "type": "wittyradio.about",
+            "station": "$item"
+          }
+        },
+        {
+          "id": "details",
+          "component": "List",
+          "props": {
+            "focusable": true,
+            "empty": "message",
+            "emptyText": "This station can't be found."
+          },
+          "source": {
+            "type": "wittyradio.station",
+            "station": "$item"
+          }
+        },
+        {
+          "id": "genres",
+          "component": "Shelf",
+          "props": {
+            "title": "Genres",
+            "cardStyle": "chip",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stationGenres",
+            "station": "$item"
+          }
+        },
+        {
+          "id": "like",
+          "component": "Shelf",
+          "props": {
+            "title": "Stations like this",
+            "cardStyle": "channel",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.stations",
+            "show": "like",
+            "station": "$item"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-find-show",
+      "kind": "custom",
+      "title": "Find a show",
+      "icon": "search",
+      "scope": "wittyradio",
+      "description": "For an administrator: search the podcast directory and follow shows with one press each, follow one by its feed's address, or bring them from another app. Opened with ?name=<words to look for>.",
+      "sections": [
+        {
+          "id": "ways",
+          "component": "Tabs",
+          "props": {
+            "default": "search"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "search",
+              "component": "Tab",
+              "props": {
+                "label": "Search",
+                "icon": "search"
+              },
+              "children": [
+                {
+                  "id": "search-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "Search",
+                    "op": "wittyradio:podcast.search",
+                    "submitLabel": "Search"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "search-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.showSearchForm",
+                        "q": "$name"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "results",
+                  "component": "List",
+                  "props": {
+                    "focusable": true,
+                    "title": "Found",
+                    "empty": "message",
+                    "emptyText": "Nothing found yet. Type a name and search."
+                  },
+                  "source": {
+                    "type": "wittyradio.podcastSearch",
+                    "q": "$name"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "address",
+              "component": "Tab",
+              "props": {
+                "label": "Web address",
+                "icon": "globe"
+              },
+              "children": [
+                {
+                  "id": "address-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "A show",
+                    "op": "wittyradio:feed.subscribe",
+                    "submitLabel": "Follow"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "address-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.subscribeForm"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "file",
+              "component": "Tab",
+              "props": {
+                "label": "From another app",
+                "icon": "list"
+              },
+              "children": [
+                {
+                  "id": "file-intro",
+                  "component": "Text",
+                  "props": {
+                    "text": "Most podcast apps can save their shows as an OPML file. Choose that file, or paste what is in it."
+                  }
+                },
+                {
+                  "id": "file-choose",
+                  "component": "Button",
+                  "props": {
+                    "label": "Choose a file",
+                    "icon": "folder",
+                    "op": "wittyradio:feed.import",
+                    "upload": {
+                      "name": "shows",
+                      "maxMb": 4
+                    }
+                  }
+                },
+                {
+                  "id": "file-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "Or paste it",
+                    "op": "wittyradio:feed.import",
+                    "submitLabel": "Add these shows"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "file-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.showsForm"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "file-export",
+                  "component": "Button",
+                  "props": {
+                    "label": "Save the shows here as a file",
+                    "icon": "download",
+                    "variant": "ghost",
+                    "download": "/api/v2/modules/wittyradio/podcasts.opml",
+                    "filename": "podcasts.opml"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "others",
+          "component": "Notice",
+          "props": {
+            "text": "Only administrators can change this.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "done",
+          "component": "Button",
+          "props": {
+            "label": "Done",
+            "icon": "check",
+            "back": true,
+            "variant": "ghost"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-add",
+      "kind": "custom",
+      "title": "Add stations",
+      "icon": "plus",
+      "scope": "wittyradio",
+      "description": "For an administrator: search the free station directory and add stations with one press each, add one by its stream's address, or those of a playlist. Opened with ?name=<words>&item=<genre>&of=<country's code>|<language>.",
+      "sections": [
+        {
+          "id": "ways",
+          "component": "Tabs",
+          "props": {
+            "default": "search"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "search",
+              "component": "Tab",
+              "props": {
+                "label": "Search",
+                "icon": "search"
+              },
+              "children": [
+                {
+                  "id": "search-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "Search the free station directory",
+                    "op": "wittyradio:directory.search",
+                    "submitLabel": "Search"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "search-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.searchForm",
+                        "q": "$name",
+                        "genre": "$item",
+                        "place": "$of"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "results",
+                  "component": "List",
+                  "props": {
+                    "focusable": true,
+                    "title": "Found",
+                    "empty": "message",
+                    "emptyText": "No stations to show. Type a name, or choose a genre, a country or a language, and search."
+                  },
+                  "source": {
+                    "type": "wittyradio.directory",
+                    "q": "$name",
+                    "genre": "$item",
+                    "place": "$of"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "address",
+              "component": "Tab",
+              "props": {
+                "label": "Stream address",
+                "icon": "globe"
+              },
+              "children": [
+                {
+                  "id": "address-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "A station",
+                    "op": "wittyradio:station.add",
+                    "submitLabel": "Add"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "address-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.stationForm"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "playlist",
+              "component": "Tab",
+              "props": {
+                "label": "Playlist",
+                "icon": "list"
+              },
+              "children": [
+                {
+                  "id": "playlist-choose",
+                  "component": "Button",
+                  "props": {
+                    "label": "Choose a playlist file",
+                    "icon": "folder",
+                    "op": "wittyradio:station.import",
+                    "upload": {
+                      "name": "playlist",
+                      "maxMb": 4
+                    }
+                  }
+                },
+                {
+                  "id": "playlist-form",
+                  "component": "Form",
+                  "props": {
+                    "title": "Or paste it",
+                    "op": "wittyradio:station.import",
+                    "submitLabel": "Add these stations"
+                  },
+                  "when": {
+                    "admin": true
+                  },
+                  "children": [
+                    {
+                      "id": "playlist-form-rows",
+                      "component": "List",
+                      "source": {
+                        "type": "wittyradio.importForm"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "others",
+          "component": "Notice",
+          "props": {
+            "text": "Only administrators can change this.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "done",
+          "component": "Button",
+          "props": {
+            "label": "Done",
+            "icon": "check",
+            "back": true,
+            "variant": "ghost"
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "wittyradio-libraries",
+      "kind": "custom",
+      "title": "Libraries",
+      "icon": "folder",
+      "scope": "wittyradio",
+      "description": "For an administrator: the libraries of shows and of stations, and a form to make one.",
+      "sections": [
+        {
+          "id": "libraries",
+          "component": "List",
+          "props": {
+            "focusable": true,
+            "title": "Libraries",
+            "empty": "message",
+            "emptyText": "No libraries yet. One is made when you follow a show or add a station."
+          },
+          "source": {
+            "type": "wittyradio.libraries"
+          },
+          "when": {
+            "admin": true
+          }
+        },
+        {
+          "id": "form",
+          "component": "Form",
+          "props": {
+            "title": "A library",
+            "op": "wittyradio:library.add",
+            "submitLabel": "Make"
+          },
+          "when": {
+            "admin": true
+          },
+          "children": [
+            {
+              "id": "form-rows",
+              "component": "List",
+              "source": {
+                "type": "wittyradio.libraryForm"
+              }
+            }
+          ]
+        },
+        {
+          "id": "others",
+          "component": "Notice",
+          "props": {
+            "text": "Only administrators can change this.",
+            "tone": "info"
+          },
+          "when": {
+            "admin": false
+          }
+        },
+        {
+          "id": "dock",
+          "component": "Dock",
+          "props": {
+            "legend": true
+          }
+        }
+      ]
+    }
+  ]
+}

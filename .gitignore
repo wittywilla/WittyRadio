@@ -1,0 +1,10 @@
+/target
+/.witty
+/.cargo
+node_modules/
+dist/
+release/
+*.key
+*.tsbuildinfo
+.claude/
+.dev-modules

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "radioDirectory": {
+      "type": "boolean",
+      "title": "Station directory",
+      "description": "Search the free station directory, add stations from it, and keep their details up to date (every 7 days). Nothing but a station's directory id or a plain stream address is sent.",
+      "default": true
+    },
+    "radioChecks": {
+      "type": "boolean",
+      "title": "Check stations",
+      "description": "Now and then try each station's stream and say whether it is on air. Off, a station is only tried when someone plays it or an administrator checks it.",
+      "default": false
+    },
+    "podcastIndexKey": {
+      "type": "string",
+      "title": "Open podcast index: key",
+      "description": "With a key and a secret, a search for a show asks the open podcast index as well as the podcast directory. Empty: only the directory.",
+      "x-witty-secret": true,
+      "writeOnly": true,
+      "maxLength": 200
+    },
+    "podcastIndexSecret": {
+      "type": "string",
+      "title": "Open podcast index: secret",
+      "description": "The secret that goes with the key.",
+      "x-witty-secret": true,
+      "writeOnly": true,
+      "maxLength": 200
+    }
+  }
+}
