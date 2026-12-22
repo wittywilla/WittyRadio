@@ -14,14 +14,14 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 fs4 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.3"
-html-escape = "0.2"
+html-escape = "0.3"
 base64 = "0.22"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-if-addrs = "0.13"
+if-addrs = "0.16"
 percent-encoding = "2"
-quick-xml = "0.41"
+quick-xml = "0.43"
 rss = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 aes-gcm = "0.10"
@@ -35,8 +35,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 unicode-general-category = "1"
 url = "2"
 webpki-roots = "1"
-witty = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12" }
-witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12", default-features = false }
+witty = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "34772969b8f5627f186ce9a20e5abcaf39593c90" }
+witty-screens = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "34772969b8f5627f186ce9a20e5abcaf39593c90", default-features = false }
 
 [dev-dependencies]
 axum = "0.8"

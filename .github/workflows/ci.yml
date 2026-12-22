@@ -19,4 +19,4 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: wittywilla/WittyModule/.github/workflows/module-ci.yml@testing
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-ci.yml@testing

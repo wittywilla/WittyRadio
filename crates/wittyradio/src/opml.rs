@@ -38,11 +38,11 @@ pub fn read(text: &str) -> Result<Vec<Outline>, &'static str> {
     loop {
         match r.read_event() {
             Ok(Event::Start(e) | Event::Empty(e)) => {
-                if e.local_name().as_ref().eq_ignore_ascii_case(b"opml") {
+                if e.local_name().as_ref().eq_ignore_ascii_case("opml") {
                     opml = true;
                 } else if !opml {
                     return Err(WRONG);
-                } else if e.local_name().as_ref().eq_ignore_ascii_case(b"outline")
+                } else if e.local_name().as_ref().eq_ignore_ascii_case("outline")
                     && let Some(o) = outline(&e)
                     && seen.insert(o.feed.clone())
                 {
@@ -66,12 +66,11 @@ pub fn read(text: &str) -> Result<Vec<Outline>, &'static str> {
 fn outline(e: &BytesStart<'_>) -> Option<Outline> {
     let (mut feed, mut title, mut text) = (String::new(), String::new(), String::new());
     for a in e.html_attributes().with_checks(false).flatten() {
-        let raw = String::from_utf8_lossy(&a.value);
-        let value = html_escape::decode_html_entities(&raw);
-        match a.key.local_name().as_ref().to_ascii_lowercase().as_slice() {
-            b"xmlurl" => feed = web_url(&value),
-            b"title" => title = clean(&value, 200),
-            b"text" => text = clean(&value, 200),
+        let value = html_escape::decode_html_entities(&a.value);
+        match a.key.local_name().as_ref().to_ascii_lowercase().as_str() {
+            "xmlurl" => feed = web_url(&value),
+            "title" => title = clean(&value, 200),
+            "text" => text = clean(&value, 200),
             _ => {}
         }
     }
@@ -81,7 +80,7 @@ fn outline(e: &BytesStart<'_>) -> Option<Outline> {
 
 /// An OPML file of these shows.
 pub fn write(shows: &[Outline]) -> String {
-    let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
+    let mut w = Writer::new_with_indent(Vec::new(), ' ', 2);
     let mut all = vec![
         Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)),
         Event::Start(BytesStart::new("opml").with_attributes([("version", "2.0")])),

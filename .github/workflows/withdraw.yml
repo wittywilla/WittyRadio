@@ -1,7 +1,7 @@
 # Made by witty new, and kept the same by witty workflows. Run it from the Actions tab to withdraw a
 # released version (hosts stop offering it; "security" also stops it where it runs) or to take one
 # back. It signs withdrawals.json in the "release" environment, with the secret WITTY_KEY, and
-# commits it. See docs/RELEASING.md in WittyModule.
+# commits it. See docs/RELEASING.md in WittyMediaSDK.
 # Signing: WITTY_KEY is the publisher key in the form witty reads. The project's key is switched to
 # it once, by its owner, when the server's and the catalogue's signing run on Rust; until then this
 # workflow stops at signing and publishes nothing. No workflow converts or reads the key otherwise.
@@ -33,7 +33,7 @@ jobs:
   withdraw:
     permissions:
       contents: write
-    uses: wittywilla/WittyModule/.github/workflows/module-withdraw.yml@testing
+    uses: wittywilla/WittyMediaSDK/.github/workflows/module-withdraw.yml@testing
     with:
       action: ${{ inputs.action }}
       version: ${{ inputs.version }}
