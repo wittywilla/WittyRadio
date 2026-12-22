@@ -18,6 +18,8 @@ Podcast search uses the podcast directory Go used, named only in one constant (`
 
 ## SDK gaps
 
+As of the pinned SDK (`sdk/witty-0.10` 0e5b989). Library file writing, `network.internet`, a job's `after` delay and `LibraryEntry.rating` are written on the SDK's `sdk/library-files` branch, and reactions on `sdk/people`; neither is in `sdk/witty-0.10` yet, so the gaps below that name them stay.
+
 - `network` with `any` also lets a module reach the home network, so "internet only" is the module's own check. Through the host's proxy the resolved address is hidden, so a name that resolves to a private address cannot be refused there (LIB-083 and LIB-087 are fully enforced on the direct path and in every test; behind the proxy only literal addresses and the shape of a name are judged).
 - `extends.players` needs a web view, so a station or episode cannot yet be handed to the app's own player from a module that has none. The relay routes exist (`ticket` auth) and a native app can use them; the in-app "play" action is missing.
 - A held library has no folder and a module cannot write into a library's folder, so a downloaded episode is a file in the module's data folder, played by the module's own relay. This is why LIB-082 is partial.

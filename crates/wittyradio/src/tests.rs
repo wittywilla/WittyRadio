@@ -72,7 +72,7 @@ impl HostApi for Fake {
     async fn create_library(&self, _: String, b: host::LibraryNew) -> Result<host::Library, Problem> {
         let mut w = self.world();
         w.next += 1;
-        let l = host::Library { id: format!("L{}", w.next), name: b.name, kind: b.kind };
+        let l = host::Library { id: format!("L{}", w.next), name: b.name, kind: b.kind, ..Default::default() };
         w.libraries.push(l.clone());
         Ok(l)
     }
