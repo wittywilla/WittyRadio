@@ -22,7 +22,7 @@ use crate::{
 };
 use aes_gcm::{
     Aes256Gcm, KeyInit,
-    aead::{Aead, Payload, generic_array::GenericArray},
+    aead::{Aead, Payload},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use bytes::Bytes;
@@ -190,12 +190,12 @@ impl Live {
     pub fn seal(&self, id: i64, abs: &str) -> String {
         let key = self.key();
         let mut nonce = [0u8; 12];
-        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
+        let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(key).expect("any key length");
         m.update(format!("{id}\n{abs}").as_bytes());
         nonce.copy_from_slice(&m.finalize().into_bytes()[..12]);
-        let aead = Aes256Gcm::new(GenericArray::from_slice(key));
+        let aead = Aes256Gcm::new(key.into());
         let sealed = aead
-            .encrypt(GenericArray::from_slice(&nonce), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() })
+            .encrypt((&nonce).into(), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() })
             .unwrap_or_default();
         let mut out = nonce.to_vec();
         out.extend(sealed);
@@ -205,8 +205,8 @@ impl Live {
     /// The address a sealed part means, if this module sealed it for this station.
     pub fn unseal(&self, id: i64, sealed: &str) -> Option<String> {
         let raw = BASE64_URL_SAFE_NO_PAD.decode(sealed).ok().filter(|r| r.len() > 12)?;
-        let aead = Aes256Gcm::new(GenericArray::from_slice(self.key()));
-        let open = aead.decrypt(GenericArray::from_slice(&raw[..12]), Payload { msg: &raw[12..], aad: id.to_string().as_bytes() }).ok()?;
+        let aead = Aes256Gcm::new(self.key().into());
+        let open = aead.decrypt(<&[u8; 12]>::try_from(&raw[..12]).ok()?.into(), Payload { msg: &raw[12..], aad: id.to_string().as_bytes() }).ok()?;
         String::from_utf8(open).ok()
     }
 }

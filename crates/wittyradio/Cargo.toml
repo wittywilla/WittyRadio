@@ -13,9 +13,9 @@ bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 fs4 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-getrandom = "0.3"
+getrandom = "0.4"
 html-escape = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
@@ -24,12 +24,12 @@ percent-encoding = "2"
 quick-xml = "0.43"
 rss = "2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-aes-gcm = "0.10"
-hmac = "0.12"
+aes-gcm = "0.11"
+hmac = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net", "io-util", "fs"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 unicode-general-category = "1"
