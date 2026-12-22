@@ -81,7 +81,7 @@ pub struct App {
     pub tuning: Tuning,
     /// What is going on right now.
     pub live: Live,
-    checking: AtomicBool,
+    pub(crate) checking: AtomicBool,
 }
 
 /// Lets a round of checks end however it ends.
@@ -561,6 +561,30 @@ impl App {
             self.result(w, Some(&e));
         }
         true
+    }
+
+    /// Tries every station of a radio library, in the background: it takes seconds for each. The results show on the
+    /// stations as they come, and on the server's items at the end.
+    pub fn check_library(self: &Arc<Self>, host: &HostClient, library: &str) -> Res<tokio::task::JoinHandle<()>> {
+        let ids: Vec<i64> = self
+            .store
+            .read(|s| {
+                let known = s.libraries.iter().any(|l| l.id == library && l.kind == RADIO);
+                known.then(|| s.stations.iter().filter(|x| x.library == library).map(|x| x.id).collect())
+            })
+            .ok_or_else(|| Fail::new(404, "choose a radio library"))?;
+        if self.checking.load(Ordering::SeqCst) {
+            return Err(Fail::new(409, "the stations are being checked already"));
+        }
+        let (app, host, library) = (self.clone(), host.clone(), library.to_owned());
+        Ok(tokio::spawn(async move {
+            if !app.check_stations(&ids, &|m| eprintln!("wittyradio: {m}")).await {
+                return;
+            }
+            if let Err(e) = app.sync(&host, &library).await {
+                eprintln!("wittyradio: the radio library can't be put on the server: {}", e.message);
+            }
+        }))
     }
 
     fn need_directory(settings: &Settings) -> Res<()> {

@@ -413,6 +413,11 @@
       "description": "Administrators: tries a station's (item) stream and records how it is."
     },
     {
+      "op": "wittyradio:library.check",
+      "label": "Check every station",
+      "description": "Administrators: tries every station of a radio library (item) in the background and records how each is."
+    },
+    {
       "op": "wittyradio:station.lookup",
       "label": "Look it up",
       "description": "Administrators: asks the directory about a station (item), when its address holds no key."

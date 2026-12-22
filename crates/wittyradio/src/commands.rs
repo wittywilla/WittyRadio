@@ -17,7 +17,7 @@ use witty::{Answer, Cx, Problem, module::CommandRequest};
 use witty_screens::Action;
 
 /// The names a page's commands have, as the module registers them.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "library.add",
     "library.remove",
     "library.readonly",
@@ -30,6 +30,7 @@ pub const NAMES: [&str; 16] = [
     "station.import",
     "station.remove",
     "station.check",
+    "library.check",
     "station.lookup",
     "directory.add",
     "directory.search",
@@ -111,6 +112,7 @@ pub async fn run(cx: Cx, name: &'static str, q: CommandRequest) -> Result<Answer
         },
         "station.remove" => field(a.remove_station(host, item_number(&q)?).await, "item"),
         "station.check" => field(a.check_station(host, item_number(&q)?).await, "item"),
+        "library.check" => field(a.check_library(host, &item).map(drop), "item"),
         "station.lookup" => {
             let set = settings_of(&cx).await;
             field(a.look_up(host, &set, item_number(&q)?).await, "item")
