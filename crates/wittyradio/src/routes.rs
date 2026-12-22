@@ -147,10 +147,33 @@ async fn episode_stream(cx: Cx, Path((podcast, hash)): Path<(i64, String)>, head
     relay::episode_stream(&a, &who.id, &h, podcast, &hash, range_of(&headers).as_deref()).await
 }
 
+async fn shows_file(cx: Cx) -> Result<Response, Fail> {
+    let (a, _who, _h) = admin_gate(&cx).await?;
+    let mut r = (StatusCode::OK, a.export_shows()).into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, "text/x-opml; charset=utf-8".parse().expect("a header value"));
+    h.insert(header::CONTENT_DISPOSITION, "attachment; filename=\"podcasts.opml\"".parse().expect("a header value"));
+    // It holds the feeds' addresses, and a private feed's is a password.
+    h.insert(header::CACHE_CONTROL, "no-store".parse().expect("a header value"));
+    Ok(r)
+}
+
+#[derive(Deserialize)]
+struct Sealed {
+    u: String,
+}
+
+async fn picture(cx: Cx, Query(q): Query<Sealed>) -> Result<Response, Fail> {
+    let (a, _who, _h) = admin_gate(&cx).await?;
+    relay::found_picture(&a, &q.u).await
+}
+
 /// The routes of `api.json`.
 pub fn router() -> Router {
     Router::new()
         .route("/podcasts", get(podcasts))
+        .route("/podcasts.opml", get(shows_file))
+        .route("/picture", get(picture))
         .route("/stations", get(stations))
         .route("/stations/{id}/now", get(now))
         .route("/stations/{id}/stream", get(station_stream))
@@ -163,13 +186,20 @@ pub async fn source(cx: Cx, name: &'static str, req: SourceRequest) -> Result<So
     let Some(who) = cx.person().map(Who::of) else { return Ok(SourceAnswer::default()) };
     let a = app().map_err(|f| f.problem())?;
     let h = hosts_of(&cx);
-    let rows = if name == sources::PODCAST_SEARCH {
-        let keys = podcast_keys(&cx, who.admin).await;
-        a.podcast_search_rows(&who, keys, &req).await
-    } else {
-        a.rows(&who, &settings_of(&cx).await, &h, name, &req).await
-    };
-    Ok(sources::page(&req, rows))
+    let keys = if name == sources::PODCAST_SEARCH { podcast_keys(&cx, who.admin).await } else { None };
+    a.answer(&who, &settings_of(&cx).await, &h, keys, name, &req).await.map_err(|f| f.problem())
+}
+
+/// `library.item.added`: the server has looked at a downloaded episode, so it has its item now.
+pub async fn item_added(cx: Cx, e: Event) -> Result<(), witty::Problem> {
+    let a = app().map_err(|f| f.problem())?;
+    if let Some(id) = e.data.get("library").and_then(|v| v.as_str())
+        && a.store.read(|s| s.library(id).is_some_and(|l| l.kind == crate::library::PODCASTS))
+        && a.waits_for_items(id)
+    {
+        crate::library::find_kept(cx.host_as_module(), &a.store, id).await;
+    }
+    Ok(())
 }
 
 /// `library.removed`: what the module kept for that library goes with it.
@@ -181,7 +211,8 @@ pub async fn library_removed(_cx: Cx, e: Event) -> Result<(), witty::Problem> {
     Ok(())
 }
 
-/// The scheduled jobs: feeds every two hours, the radio's directory details and checks every six.
+/// The scheduled jobs: feeds a minute after the start and every two hours, the radio's directory details and
+/// checks ten minutes after it and every six.
 pub async fn job(cx: Cx, id: &'static str) -> Result<(), witty::Problem> {
     let a = app().map_err(|f| f.problem())?;
     let h = hosts_of(&cx);

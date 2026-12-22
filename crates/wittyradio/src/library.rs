@@ -13,9 +13,13 @@ use crate::{
     text::cut,
 };
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 use witty::{
     HostClient,
+    files::Written,
     host::{self, LibraryEntry, LibraryNew, ListItemsParams},
 };
 
@@ -80,7 +84,7 @@ fn episode_entry(p: &Podcast, e: &Episode) -> LibraryEntry {
         ("runtime", json!(e.runtime)),
         ("summary", json!(cut(&e.summary, 4000))),
         ("explicit", json!(e.explicit)),
-        ("downloaded", json!(!e.file.is_empty())),
+        ("downloaded", json!(e.downloaded())),
         ("codec", json!(e.codec)),
     ];
     if let Some(n) = e.episode {
@@ -138,9 +142,94 @@ pub fn station_entries(state: &State, library: &str) -> Vec<LibraryEntry> {
         .collect()
 }
 
-/// Makes a library.
+/// Makes a library. One of shows has a folder, which downloaded episodes go into.
 pub async fn create(host: &HostClient, name: &str, kind: &str) -> Res<String> {
-    Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into(), folder: None }).await?.id)
+    let folder = (kind == PODCASTS).then_some(true);
+    Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into(), folder }).await?.id)
+}
+
+/// Where a downloaded episode ended up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    /// In the library's folder: its path there, and the item the server made of it (empty while it
+    /// is still looking at it).
+    Library(String, String),
+    /// Nowhere: this server keeps no files for a module.
+    Unsupported,
+}
+
+/// The most names tried for a file whose name is taken.
+const MOST_NAMES: usize = 50;
+
+/// Puts a file into a library's folder, in the folder of its show. It never replaces one: a name
+/// that is taken gets a number.
+pub async fn keep_file(host: &HostClient, library: &str, folder: &str, name: &str, from: &Path) -> Res<Kept> {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, "mp3"));
+    for n in 1..=MOST_NAMES {
+        let path = if n == 1 { format!("{folder}/{name}") } else { format!("{folder}/{stem} ({n}).{ext}") };
+        match witty::files::write_from(host, library, &path, from).await {
+            Ok(Written::Added(item)) => return Ok(Kept::Library(path, item.id)),
+            Ok(Written::Pending) => return Ok(Kept::Library(path, String::new())),
+            Err(p) if p.code == "WM4043" => {}
+            Err(p) => {
+                return match (p.code.as_str(), p.status) {
+                    (_, 501) => Ok(Kept::Unsupported),
+                    ("WM4044", _) => Err(Fail::new(403, "this library's folder can't be written to")),
+                    ("WM4045", _) => Err(Fail::new(507, "the disk is nearly full")),
+                    ("WM4046", _) => Err(Fail::new(502, "that episode is too big")),
+                    _ => Err(p.into()),
+                };
+            }
+        }
+    }
+    Err(Fail::new(409, "there are too many files of that name already"))
+}
+
+/// Takes a file out of a library's folder. One that is gone already is as good.
+pub async fn drop_file(host: &HostClient, library: &str, path: &str) -> Res<()> {
+    match host.delete_library_file(library, path).await {
+        Ok(()) => Ok(()),
+        Err(p) if p.status == 404 => Ok(()),
+        Err(p) => Err(p.into()),
+    }
+}
+
+/// Finds the items of the downloaded files again: the server gives a file its item when it has
+/// looked at it, which can be after the download, and a new one when it looks again.
+pub async fn find_kept(host: &HostClient, store: &Store, library: &str) {
+    let shows: Vec<i64> = store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
+    let kept: Vec<(i64, Episode)> =
+        shows.into_iter().flat_map(|p| store.episodes(p).into_iter().filter(|e| !e.kept.is_empty()).map(move |e| (p, e))).collect();
+    if kept.is_empty() {
+        return;
+    }
+    let known: Vec<String> = kept.iter().map(|(_, e)| e.kept_item.clone()).filter(|i| !i.is_empty()).collect();
+    let there = seen_items(host, &known).await;
+    if kept.iter().all(|(_, e)| there.contains(&e.kept_item)) {
+        return;
+    }
+    // A single file's path is its name, so a name that two files share says nothing.
+    let mut by_name: HashMap<String, Option<String>> = HashMap::new();
+    let mut q = ListItemsParams { library: Some(library.to_owned()), limit: Some(500), ..ListItemsParams::default() };
+    loop {
+        let Ok(page) = host.list_items(&q).await else { return };
+        for i in page.items {
+            if let Some(f) = i.files.first() {
+                by_name.entry(f.name.clone()).and_modify(|x| *x = None).or_insert(Some(i.id));
+            }
+        }
+        match page.next.filter(|n| !n.is_empty()) {
+            Some(n) => q.cursor = Some(n),
+            None => break,
+        }
+    }
+    for (podcast, e) in kept.iter().filter(|(_, e)| !there.contains(&e.kept_item)) {
+        let name = e.kept.rsplit('/').next().unwrap_or_default();
+        let item = by_name.get(name).cloned().flatten().unwrap_or_default();
+        if item != e.kept_item {
+            store.change_episode(*podcast, &e.hash, |x| x.kept_item = item);
+        }
+    }
 }
 
 /// Removes a library with its items. One that is gone already is as good.
@@ -176,7 +265,7 @@ fn picture_type(b: &[u8]) -> Option<&'static str> {
 }
 
 /// Fetches a picture from the internet, only if it is one.
-async fn fetch_picture(client: &Client, url: &str) -> Option<(&'static str, Vec<u8>)> {
+pub async fn fetch_picture(client: &Client, url: &str) -> Option<(&'static str, Vec<u8>)> {
     let task = async {
         let mut res = client.get(url, &[("User-Agent", crate::feed::USER_AGENT)]).await.ok()?;
         if res.status != 200 {
@@ -279,6 +368,9 @@ pub async fn sync(host: &HostClient, client: &Client, store: &Store, library: &s
             }
         });
     }
+    if kind == PODCASTS {
+        find_kept(host, store, library).await;
+    }
     pictures(host, client, store, library).await;
     Ok(())
 }
@@ -295,35 +387,92 @@ pub async fn seen_items(me: &HostClient, ids: &[String]) -> std::collections::Ha
     seen
 }
 
-/// Notes that a person played an item: the server keeps it as their history, which is what "last
-/// played" is. A failure is only logged; nobody's listening waits on it.
-pub async fn note_play(host: &HostClient, item: &str, person: &str) {
-    let put = host::HistoryPut { person: person.to_owned(), position: Some(0.0), done: None };
+/// Whether this person may see any of these items: it stops at the first that says so.
+pub async fn sees_any(me: &HostClient, ids: &[String]) -> bool {
+    for chunk in ids.chunks(500) {
+        if !seen_items(me, chunk).await.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+/// What an item is to one person: nobody else's likes or plays are ever in it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mine {
+    /// They liked it.
+    pub liked: bool,
+    /// They played it to the end, or said so.
+    pub done: bool,
+    /// How far they got, in seconds.
+    pub position: f64,
+    /// When they last played it, in seconds since 1970; 0 for never.
+    pub at: i64,
+    /// Its picture's path on this server; empty when it has none.
+    pub picture: String,
+}
+
+/// What the person sees of these items, and what each is to them. An item they may not see isn't
+/// in the answer, and neither is one the server didn't answer about: nothing is shown on a guess.
+pub async fn mine(me: &HostClient, person: &str, ids: &[String]) -> HashMap<String, Mine> {
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(500) {
+        let mut q = ListItemsParams {
+            ids: Some(chunk.join(",")),
+            limit: Some(500),
+            watched_by: Some(person.to_owned()),
+            ..ListItemsParams::default()
+        };
+        let mut got = me.list_items(&q).await;
+        if got.is_err() {
+            // A server that can't say what was played can still say what is there.
+            q.watched_by = None;
+            got = me.list_items(&q).await;
+        }
+        let Ok(page) = got else { continue };
+        for i in page.items {
+            let w = i.watched.iter().find(|w| w.person == person);
+            out.insert(
+                i.id,
+                Mine {
+                    liked: i.reaction == Some(1),
+                    done: w.is_some_and(|w| w.done),
+                    position: w.and_then(|w| w.position).unwrap_or(0.0),
+                    at: w.and_then(|w| w.at).map_or(0, |at| at.as_second()),
+                    picture: i
+                        .pictures
+                        .and_then(|p| p.poster)
+                        .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)))
+                        .map(|p| format!("/api/v2/pictures/{p}"))
+                        .unwrap_or_default(),
+                },
+            );
+        }
+    }
+    out
+}
+
+/// Notes that a person started an item, from where they had got to: the server keeps it as their
+/// history, which is what "last played" is. A failure is only logged; nobody's listening waits on it.
+pub async fn note_play(host: &HostClient, item: &str, person: &str, position: f64) {
+    let put = host::HistoryPut { person: person.to_owned(), position: Some(position.max(0.0)), done: None };
     if let Err(e) = host.put_history(item, &put).await {
         eprintln!("wittyradio: a play couldn't be noted: {}", e.title);
     }
 }
 
-/// When this person last played each of these items (seconds since 1970): only theirs, and only
-/// those they have played.
-pub async fn last_played(me: &HostClient, person: &str, ids: &[String]) -> HashMap<String, i64> {
-    let mut out = HashMap::new();
-    for chunk in ids.chunks(500) {
-        let q = ListItemsParams {
-            ids: Some(chunk.join(",")),
-            limit: Some(500),
-            watched_by: Some(person.to_string()),
-            ..ListItemsParams::default()
-        };
-        if let Ok(page) = me.list_items(&q).await {
-            for i in page.items {
-                if let Some(at) = i.watched.iter().find(|w| w.person == person).and_then(|w| w.at) {
-                    out.insert(i.id, at.as_second());
-                }
-            }
-        }
+/// Marks an item played or not for one person.
+pub async fn set_played(host: &HostClient, item: &str, person: &str, done: bool) -> Res<()> {
+    let put = host::HistoryPut { person: person.to_owned(), position: Some(0.0), done: Some(done) };
+    Ok(host.put_history(item, &put).await?)
+}
+
+/// Makes an item a favourite of the person the call acts for, or takes that back.
+pub async fn set_favourite(me: &HostClient, item: &str, on: bool) -> Res<()> {
+    match me.put_item_reaction(item, &host::ItemReaction { value: i64::from(on) }).await {
+        Err(p) if p.status == 501 => Err(Fail::new(501, "This server can't keep favourites for a module yet.")),
+        r => Ok(r?),
     }
-    out
 }
 
 #[cfg(test)]

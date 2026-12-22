@@ -75,8 +75,10 @@ pub struct Podcast {
     pub description: String,
     /// When its feed was last read.
     pub last_checked: i64,
-    /// The newest this many episodes are kept on disk; 0 streams only.
+    /// The newest this many episodes are downloaded; 0 streams only.
     pub auto_download: i64,
+    /// An episode downloaded that way goes again once it isn't one of the newest.
+    pub tidy: bool,
     /// When it was followed.
     pub added: i64,
     /// It is no longer followed; its downloaded episodes stay.
@@ -111,8 +113,16 @@ pub struct Episode {
     pub codec: String,
     /// Its item on the server, once it has one.
     pub item: String,
-    /// The file it was downloaded to, in the module's folder; empty when it is only streamed.
+    /// The file it was downloaded to in the module's own folder, for what can't go into the
+    /// library's: an explicit episode (a file there can't carry a rating), or any on a server that
+    /// keeps no files for a module.
     pub file: String,
+    /// The file it was downloaded to in the library's folder.
+    pub kept: String,
+    /// The item the server made of that file, which the app's own player plays.
+    pub kept_item: String,
+    /// It was downloaded because it was one of the newest, not because somebody asked.
+    pub auto: bool,
     /// The picture's address last given to its item.
     pub art: String,
     /// Its size on disk.
@@ -125,6 +135,11 @@ impl Episode {
     /// The short name that stands for a guid.
     pub fn hash_of(guid: &str) -> String {
         Sha256::digest(guid.as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Whether it is on disk, here or in the library's folder.
+    pub fn downloaded(&self) -> bool {
+        !self.file.is_empty() || !self.kept.is_empty()
     }
 }
 
@@ -516,14 +531,33 @@ impl Store {
         }
     }
 
+    /// Changes one episode of a show, and says whether it is there.
+    pub fn change_episode(&self, podcast: i64, hash: &str, f: impl FnOnce(&mut Episode)) -> bool {
+        let mut eps = self.episodes(podcast);
+        let Some(e) = eps.iter_mut().find(|e| e.hash == hash) else { return false };
+        f(e);
+        self.set_episodes(podcast, &eps);
+        true
+    }
+
     /// Forgets a show's episodes.
     pub fn drop_episodes(&self, podcast: i64) {
         drop(std::fs::remove_file(self.episodes_file(podcast)));
     }
 
-    /// Where the downloaded episodes of a show are kept.
+    /// The folder of a show's downloads, by its name.
+    pub fn show_folder(podcast_title: &str) -> String {
+        safe_name(&cut(podcast_title, 100))
+    }
+
+    /// Where an episode is while it is being downloaded.
+    pub fn parts(&self) -> PathBuf {
+        self.dir.join("downloads")
+    }
+
+    /// Where the module's own downloaded episodes of a show are.
     pub fn downloads(&self, podcast_title: &str) -> PathBuf {
-        self.dir.join("downloads").join(safe_name(&cut(podcast_title, 100)))
+        self.parts().join(Self::show_folder(podcast_title))
     }
 }
 

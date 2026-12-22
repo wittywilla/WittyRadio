@@ -17,13 +17,12 @@
   ],
   "permissions": [
     {
-      "capability": "network",
-      "any": true,
-      "why": "Reads followed feeds, downloads episodes, asks the free station directory and relays stations. Only the internet, never this network; the owner chooses which networks it may reach."
+      "capability": "network.internet",
+      "why": "Reads followed feeds, downloads episodes, asks the free station directory and relays stations. Only the internet, never this computer or the home network."
     },
     {
       "capability": "data",
-      "why": "Keeps the shows followed, the stations, how they are doing, and downloaded episodes in its own folder."
+      "why": "Keeps the shows followed, the stations and how they are doing, and an episode while it is being downloaded."
     },
     {
       "capability": "library.read",
@@ -34,12 +33,24 @@
       "why": "Keeps a library of episodes for the shows followed and a library of stations, with their pictures."
     },
     {
+      "capability": "library.files.write",
+      "why": "Puts downloaded episodes in the podcasts library's folder, and takes them away again when they aren't kept."
+    },
+    {
       "capability": "history.write",
-      "why": "Notes when a person plays a station or an episode, so it is their last played."
+      "why": "Notes when a person plays a station or an episode, and when they mark an episode played."
     },
     {
       "capability": "history.read",
-      "why": "Shows a person when they last played each station, and nobody else's."
+      "why": "Shows a person what they last played and how far they got, and nobody else's."
+    },
+    {
+      "capability": "reactions.read",
+      "why": "Shows a person their favourite stations."
+    },
+    {
+      "capability": "reactions.write",
+      "why": "Makes a station a favourite when a person says so."
     },
     {
       "capability": "secrets",
@@ -72,11 +83,18 @@
   "data": {
     "uninstall": "ask"
   },
+  "libraryFiles": {
+    "maxBytes": 4294967296
+  },
   "events": {
     "subscribe": [
       {
         "type": "library.removed",
         "wake": true
+      },
+      {
+        "type": "library.item.added",
+        "wake": false
       }
     ]
   },
@@ -101,7 +119,7 @@
         "label": "Read the podcasts' feeds",
         "process": "main",
         "every": "2h",
-        "atStart": true,
+        "after": "1m",
         "timeout": "10m",
         "byHand": true
       },
@@ -110,7 +128,7 @@
         "label": "Refresh the stations' details and check them",
         "process": "main",
         "every": "6h",
-        "atStart": true,
+        "after": "10m",
         "timeout": "30m",
         "byHand": true
       }

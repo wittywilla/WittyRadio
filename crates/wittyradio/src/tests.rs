@@ -51,6 +51,16 @@ struct World {
     items: Vec<host::Item>,
     pictures: BTreeMap<String, usize>,
     history: Vec<(String, String)>,
+    /// What each person has heard of an item: how far, and whether to the end.
+    heard: BTreeMap<(String, String), (f64, bool)>,
+    /// Who likes what, by the token they ask with.
+    likes: Vec<(String, String)>,
+    /// The paths and people of the tickets given.
+    tickets: Vec<(String, Option<String>)>,
+    /// Whether a module may write into a library's folder here.
+    keeps_files: bool,
+    /// The files written there, by library and path, and their sizes.
+    files: BTreeMap<(String, String), usize>,
     next: u32,
 }
 
@@ -94,7 +104,8 @@ impl HostApi for Fake {
     async fn put_library_items(&self, _: String, id: String, entries: host::LibraryEntries) -> Result<host::LibraryItemIds, Problem> {
         let mut w = self.world();
         let old: Vec<host::Item> = w.items.iter().filter(|i| i.library == id).cloned().collect();
-        w.items.retain(|i| i.library != id);
+        // The items of written files aren't part of the set.
+        w.items.retain(|i| i.library != id || !i.files.is_empty());
         let mut ids = Vec::new();
         for e in entries {
             // The same path is the same item.
@@ -138,7 +149,59 @@ impl HostApi for Fake {
         Ok(())
     }
     async fn put_history(&self, _: String, item: String, b: host::HistoryPut) -> Result<(), Problem> {
-        self.world().history.push((item, b.person));
+        let mut w = self.world();
+        w.heard.insert((item.clone(), b.person.clone()), (b.position.unwrap_or(0.0), b.done.unwrap_or(false)));
+        w.history.push((item, b.person));
+        Ok(())
+    }
+    async fn put_item_reaction(&self, token: String, item: String, b: host::ItemReaction) -> Result<(), Problem> {
+        let mut w = self.world();
+        w.likes.retain(|l| *l != (token.clone(), item.clone()));
+        if b.value == 1 {
+            w.likes.push((token, item));
+        }
+        Ok(())
+    }
+    async fn create_ticket(&self, _: String, b: host::TicketRequest) -> Result<host::RouteTicket, Problem> {
+        self.world().tickets.push((b.path, b.person));
+        Ok(host::RouteTicket { ticket: "t1".into(), query: "ticket=t1".into() })
+    }
+    async fn put_library_file(
+        &self,
+        _: String,
+        _h: axum::http::HeaderMap,
+        id: String,
+        path: String,
+        data: Body,
+    ) -> Result<(u16, host::LibraryFileWritten), Problem> {
+        let bytes = to_bytes(data, 1 << 20).await.map_err(|_| Problem::mismatch("body"))?;
+        let mut w = self.world();
+        if !w.keeps_files {
+            return Err(Problem::not_answered("putLibraryFile"));
+        }
+        if w.files.contains_key(&(id.clone(), path.clone())) {
+            return Err(Problem::new(409, "WM4043", "There already", ""));
+        }
+        w.files.insert((id.clone(), path.clone()), bytes.len());
+        w.next += 1;
+        let name = path.rsplit('/').next().unwrap().to_owned();
+        let file = host::ItemFile { index: 0, name: name.clone(), path: name.clone(), size: 20, ..host::ItemFile::default() };
+        let item = host::Item {
+            id: format!("I{}", w.next),
+            library: id,
+            kind: "audio".into(),
+            title: name,
+            files: vec![file],
+            ..host::Item::default()
+        };
+        w.items.push(item.clone());
+        Ok((201, host::LibraryFileWritten { item: Some(item), pending: None }))
+    }
+    async fn delete_library_file(&self, _: String, id: String, path: String) -> Result<(), Problem> {
+        let mut w = self.world();
+        w.files.remove(&(id.clone(), path.clone())).ok_or_else(|| Problem::new(404, "WM4001", "Not found", ""))?;
+        let name = path.rsplit('/').next().unwrap().to_owned();
+        w.items.retain(|i| i.library != id || i.files.first().is_none_or(|f| f.name != name));
         Ok(())
     }
     async fn list_items(&self, token: String, q: host::ListItemsParams) -> Result<host::ItemPage, Problem> {
@@ -156,9 +219,11 @@ impl HostApi for Fake {
                 if let Some(p) = q.watched_by.as_deref() {
                     let at = "2026-12-01T10:00:00Z".parse().unwrap();
                     if w.history.iter().any(|(item, who)| *item == i.id && who == p) {
-                        i.watched = vec![host::ItemWatched { person: p.to_owned(), done: false, position: Some(0.0), at: Some(at) }];
+                        let (far, done) = w.heard.get(&(i.id.clone(), p.to_owned())).copied().unwrap_or_default();
+                        i.watched = vec![host::ItemWatched { person: p.to_owned(), done, position: Some(far), at: Some(at) }];
                     }
                 }
+                i.reaction = Some(i64::from(w.likes.contains(&(token.clone(), i.id.clone()))));
                 i
             })
             .collect();
@@ -332,8 +397,8 @@ async fn a_station_is_an_item_whose_address_stays_with_administrators() {
     // Rows of the screens hold none either, for anyone.
     let set = Settings::default();
     for who in [admin(), person()] {
-        for name in [sources::STATIONS, sources::STATION] {
-            let rows = r.app.rows(&who, &set, &r.admin, name, &asked(&[("station", json!(id))])).await;
+        for name in [sources::STATIONS, sources::STATION, sources::ABOUT] {
+            let rows = r.app.rows(&who, &set, &r.admin, name, &asked(&[("station", json!(id))])).await.unwrap();
             assert!(!serde_json::to_string(&rows).unwrap().contains("SECRET"), "{name}");
         }
     }
@@ -438,8 +503,10 @@ async fn a_show_whose_episodes_a_person_cannot_see_stays_out_of_sight() {
     let rows = |w: Who, h: Hosts| {
         let r = &r;
         async move {
-            serde_json::to_string(&r.app.rows(&w, &Settings::default(), &h, sources::EPISODES, &asked(&[("podcast", json!(late))])).await)
-                .unwrap()
+            serde_json::to_string(
+                &r.app.rows(&w, &Settings::default(), &h, sources::EPISODES, &asked(&[("podcast", json!(late))])).await.unwrap(),
+            )
+            .unwrap()
         }
     };
     assert!(!rows(person(), r.kid.clone()).await.contains("late-1"));
@@ -472,11 +539,11 @@ async fn following_a_show_keeps_its_episodes_and_reads_them_again_without_duplic
     assert_eq!(r.app.refresh_podcasts(&r.admin.module).await, 0);
     assert_eq!(r.app.store.episodes(id).len(), 2, "read twice, kept once");
     // How many are kept on disk stays between 0 and 50.
-    r.app.update_podcast(id, Some(99)).unwrap();
+    r.app.update_podcast(id, Some(99), None).unwrap();
     assert_eq!(r.app.store.read(|s| s.podcast(id).unwrap().auto_download), 50);
-    r.app.update_podcast(id, Some(-4)).unwrap();
+    r.app.update_podcast(id, Some(-4), None).unwrap();
     assert_eq!(r.app.store.read(|s| s.podcast(id).unwrap().auto_download), 0);
-    assert_eq!(code(r.app.update_podcast(777, Some(1))), 404);
+    assert_eq!(code(r.app.update_podcast(777, Some(1), None)), 404);
     // Not a feed, or not the internet: nothing is followed.
     assert_eq!(code(r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/cover.png")).await), 400);
     assert_eq!(code(r.app.subscribe(&r.admin.module, &lib, "http://127.0.0.1:9/feed.xml").await), 400);
@@ -499,13 +566,13 @@ async fn a_downloaded_episode_is_a_file_that_is_never_replaced_and_stays_when_th
     let lib = podcasts(&r).await;
     let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/feed.xml")).await.unwrap();
     let one = crate::store::Episode::hash_of("made-up-1");
-    r.app.download(id, &one).await.unwrap();
+    r.app.download(&r.admin.module, id, &one).await.unwrap();
     let ep = r.app.store.episodes(id).into_iter().find(|e| e.hash == one).unwrap();
     let file = r.app.store.dir().join(&ep.file);
     assert_eq!(std::fs::read(&file).unwrap(), FILE);
     assert_eq!(ep.size, 20);
     // A second ask is a no-op, and a feed that names a file already there gets a new name.
-    r.app.download(id, &one).await.unwrap();
+    r.app.download(&r.admin.module, id, &one).await.unwrap();
     assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
     let taken = crate::app::free_name(&file);
     assert!(taken.to_string_lossy().contains(" (2)"), "{taken:?}");
@@ -533,15 +600,15 @@ async fn a_read_only_library_keeps_no_episodes_and_a_full_disk_stops_a_download(
     let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/feed.xml")).await.unwrap();
     let one = crate::store::Episode::hash_of("made-up-1");
     r.app.set_read_only(&lib, true).unwrap();
-    assert_eq!(code(r.app.download(id, &one).await), 403);
+    assert_eq!(code(r.app.download(&r.admin.module, id, &one).await), 403);
     assert!(!r.app.store.dir().join("downloads").exists(), "something was written for a library that keeps nothing");
     r.app.set_read_only(&lib, false).unwrap();
-    assert_eq!(code(r.app.download(id, "unknown").await), 404);
+    assert_eq!(code(r.app.download(&r.admin.module, id, "unknown").await), 404);
     // Less room than it must keep: nothing is written.
     let tight = setup(&[feeds], Tuning { keep_free: u64::MAX, ..quick() }).await;
     let l2 = podcasts(&tight).await;
     let id2 = tight.app.subscribe(&tight.admin.module, &l2, &format!("http://{feeds}/feed.xml")).await.unwrap();
-    assert_eq!(code(tight.app.download(id2, &one).await), 507);
+    assert_eq!(code(tight.app.download(&tight.admin.module, id2, &one).await), 507);
     assert!(std::fs::read_dir(tight.app.store.dir()).unwrap().all(|e| !e.unwrap().path().to_string_lossy().contains(".part")));
 }
 
@@ -568,7 +635,7 @@ async fn episodes_play_from_the_file_or_through_this_server_with_ranges() {
     let page = relay::episode_stream(&r.app, "2", &r.admin, id, &two, None).await.unwrap();
     assert_eq!(page.headers()[header::CONTENT_TYPE], "application/octet-stream");
     // Downloaded: the file, with the ranges a file has.
-    r.app.download(id, &one).await.unwrap();
+    r.app.download(&r.admin.module, id, &one).await.unwrap();
     let file = relay::episode_stream(&r.app, "2", &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
     assert_eq!(
         (file.status().as_u16(), file.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
@@ -591,7 +658,7 @@ async fn a_library_removed_on_the_server_takes_its_shows_and_stations() {
     let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/feed.xml")).await.unwrap();
     let radio_lib = radio(&r).await;
     station(&r, &radio_lib, "Gone", "https://x.example/s").await;
-    r.app.download(id, &crate::store::Episode::hash_of("made-up-1")).await.unwrap();
+    r.app.download(&r.admin.module, id, &crate::store::Episode::hash_of("made-up-1")).await.unwrap();
     r.app.forget_library(&lib);
     assert!(r.app.store.read(|s| s.podcasts.is_empty() && s.library(&lib).is_none()));
     assert!(r.app.store.episodes(id).is_empty());
@@ -624,13 +691,13 @@ async fn podcast_search_is_for_administrators_and_offers_follow() {
     r.app.subscribe(&r.admin.module, &lib, &url).await.unwrap();
     let ask = asked_q("story");
     // Nobody but an administrator reaches it, and nothing is sent for them.
-    assert!(r.app.podcast_search_rows(&person(), None, &ask).await.is_empty());
+    assert!(r.app.podcast_search_rows(&person(), None, &ask).await.unwrap().is_empty());
     assert_eq!(asked.load(Ordering::SeqCst), 0);
-    assert!(r.app.podcast_search_rows(&admin(), None, &asked_q("")).await.is_empty());
-    let rows = r.app.podcast_search_rows(&admin(), None, &ask).await;
+    assert!(r.app.podcast_search_rows(&admin(), None, &asked_q("")).await.unwrap().is_empty());
+    let rows = r.app.podcast_search_rows(&admin(), None, &ask).await.unwrap();
     assert_eq!(rows.len(), 2, "{rows:?}");
     let followed = rows.iter().find(|x| x["title"] == "Story Time").unwrap();
-    assert_eq!((followed["trailing"].clone(), followed.get("action").is_some()), (json!("Followed"), false));
+    assert_eq!((followed["trailing"].clone(), followed.get("action").is_some()), (json!("Following"), false));
     let new = rows.iter().find(|x| x["title"] == "New One").unwrap();
     assert_eq!(new["action"]["op"], "wittyradio:feed.subscribe");
     assert_eq!(new["action"]["params"]["url"], "https://new.example/feed");
@@ -824,11 +891,11 @@ async fn the_directory_is_for_administrators_follows_its_setting_and_adds_only_w
     let set = Settings::default();
     let none = || asked(&[("q", json!("alpha")), ("library", json!(lib))]);
     // Nobody but an administrator reaches it, and nothing is sent for them.
-    for name in [sources::DIRECTORY, sources::FACETS] {
-        assert!(r.app.rows(&person(), &set, &r.admin, name, &none()).await.is_empty(), "{name}");
+    for name in [sources::DIRECTORY, sources::SEARCH_FORM] {
+        assert!(r.app.rows(&person(), &set, &r.admin, name, &none()).await.unwrap().is_empty(), "{name}");
     }
     assert_eq!(r.dir.searches.load(Ordering::SeqCst), 0);
-    let rows = r.app.rows(&admin(), &set, &r.admin, sources::DIRECTORY, &none()).await;
+    let rows = r.app.rows(&admin(), &set, &r.admin, sources::DIRECTORY, &none()).await.unwrap();
     assert!(serde_json::to_string(&rows).unwrap().contains("Alpha"));
     let found = r.app.directory_search(&set, crate::directory::Query { text: "alpha".into(), ..Default::default() }, &lib).await.unwrap();
     assert!(found.iter().any(|(d, added)| d.id == DIR_A && !added), "{found:?}");
@@ -838,7 +905,8 @@ async fn the_directory_is_for_administrators_follows_its_setting_and_adds_only_w
             && !d.url.contains("secret")
             && d.id != "../../etc/passwd")
     );
-    assert!(!r.app.rows(&admin(), &set, &r.admin, sources::FACETS, &asked(&[])).await.is_empty());
+    let form = serde_json::to_string(&r.app.rows(&admin(), &set, &r.admin, sources::SEARCH_FORM, &asked(&[])).await.unwrap()).unwrap();
+    assert!(form.contains("jazz") && form.contains("Netherlands") && form.contains("dutch") && !form.contains("<b>"), "{form}");
     // Details come from the directory, whatever the request says: the request only has its id.
     let id = r.app.add_from_directory(&r.admin.module, &set, &lib, DIR_A).await.unwrap();
     let s = r.app.store.read(|s| s.station(id).unwrap().clone());
@@ -1015,6 +1083,214 @@ async fn stations_are_added_by_address_and_from_playlists_and_removed() {
 }
 
 // ---------------------------------------------------------------------------
+// Downloads in the library's folder, and what goes when
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_episode_goes_into_the_librarys_folder_and_an_explicit_one_never_does() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    r.world.lock().unwrap().keeps_files = true;
+    let lib = podcasts(&r).await;
+    let story = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/story.xml")).await.unwrap();
+    let late = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/late.xml")).await.unwrap();
+    let (s1, l1) = (crate::store::Episode::hash_of("story-1"), crate::store::Episode::hash_of("late-1"));
+    r.app.download(&r.admin.module, story, &s1).await.unwrap();
+    r.app.download(&r.admin.module, late, &l1).await.unwrap();
+    // The one is the library's file and has an item there; nothing of it is left behind here.
+    let e = r.app.store.episodes(story).remove(0);
+    assert!(e.kept.starts_with("Story Time/") && e.kept.ends_with(".mp3") && !e.kept_item.is_empty() && e.file.is_empty(), "{e:?}");
+    // The other carries a rating the file's item couldn't, so a kid would have been shown it.
+    let x = r.app.store.episodes(late).remove(0);
+    assert!(x.kept.is_empty() && r.app.store.dir().join(&x.file).is_file(), "{x:?}");
+    let files: Vec<String> = r.world.lock().unwrap().files.keys().map(|(_, p)| p.clone()).collect();
+    assert_eq!(files, [e.kept.clone()]);
+    let parts =
+        std::fs::read_dir(r.app.store.parts()).unwrap().filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().contains(".part"));
+    assert_eq!(parts.count(), 0, "a half-fetched file was left");
+    // The downloaded one is the server's to play; the other goes through a ticket, for that person and episode alone.
+    let (p, _) = r.app.episode_for(&r.admin.me, story, &s1).await.unwrap();
+    let a = crate::play::episode(&person(), &r.admin, &p, &e, true).await.unwrap();
+    assert_eq!((a.kind.as_str(), a.item.as_str(), a.url.as_str()), ("play", e.kept_item.as_str(), ""));
+    let (p, x) = r.app.episode_for(&r.admin.me, late, &l1).await.unwrap();
+    let a = crate::play::episode(&person(), &r.admin, &p, &x, true).await.unwrap();
+    assert!(a.item.is_empty() && a.url.ends_with(&format!("/episodes/{late}/{l1}/stream?ticket=t1")), "{a:?}");
+    assert_eq!(r.world.lock().unwrap().tickets, [(format!("/episodes/{late}/{l1}"), Some("2".to_owned()))]);
+}
+
+#[tokio::test]
+async fn removing_a_download_takes_its_file_and_nothing_else() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    r.world.lock().unwrap().keeps_files = true;
+    let lib = podcasts(&r).await;
+    let story = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/story.xml")).await.unwrap();
+    let late = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/late.xml")).await.unwrap();
+    let (s1, l1) = (crate::store::Episode::hash_of("story-1"), crate::store::Episode::hash_of("late-1"));
+    r.app.download(&r.admin.module, story, &s1).await.unwrap();
+    r.app.download(&r.admin.module, late, &l1).await.unwrap();
+    let own = r.app.store.dir().join(&r.app.store.episodes(late)[0].file);
+    r.app.remove_download(&r.admin.module, story, &s1).await.unwrap();
+    assert!(r.world.lock().unwrap().files.is_empty() && own.is_file(), "another show's file went too");
+    let e = r.app.store.episodes(story).remove(0);
+    assert!(!e.downloaded() && !e.item.is_empty(), "the episode still streams: {e:?}");
+    // One of a show nobody follows any more goes with its file.
+    r.app.unsubscribe(&r.admin.module, late).await.unwrap();
+    r.app.remove_download(&r.admin.module, late, &l1).await.unwrap();
+    assert!(!own.exists() && r.app.store.read(|s| s.podcast(late).is_none()));
+    // Removing the library takes its files along.
+    r.app.download(&r.admin.module, story, &s1).await.unwrap();
+    assert_eq!(r.world.lock().unwrap().files.len(), 1);
+    r.app.remove_library(&r.admin.module, &lib).await.unwrap();
+    assert!(r.world.lock().unwrap().files.is_empty(), "files outlived their library");
+}
+
+#[tokio::test]
+async fn only_what_was_downloaded_by_itself_goes_when_newer_ones_come() {
+    let grown = off();
+    let feeds = shows(grown.clone()).await;
+    let r = setup(&[feeds], quick()).await;
+    r.world.lock().unwrap().keeps_files = true;
+    let lib = podcasts(&r).await;
+    let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/grow.xml")).await.unwrap();
+    r.app.update_podcast(id, Some(1), Some(true)).unwrap();
+    r.app.refresh_podcast(&r.admin.module, id).await.unwrap();
+    let has = |r: &Rig, guid: &str| {
+        let h = crate::store::Episode::hash_of(guid);
+        r.app.store.episodes(id).into_iter().find(|e| e.hash == h).unwrap()
+    };
+    assert!(has(&r, "g-1").auto && has(&r, "g-1").downloaded());
+    grown.store(true, Ordering::SeqCst);
+    r.app.refresh_podcast(&r.admin.module, id).await.unwrap();
+    assert!(has(&r, "g-2").downloaded() && !has(&r, "g-1").downloaded(), "the older one stayed");
+    // One that somebody asked for stays, though it is older.
+    r.app.download(&r.admin.module, id, &crate::store::Episode::hash_of("g-1")).await.unwrap();
+    r.app.refresh_podcast(&r.admin.module, id).await.unwrap();
+    assert!(has(&r, "g-1").downloaded() && has(&r, "g-2").downloaded());
+}
+
+// ---------------------------------------------------------------------------
+// What anybody may do, and what a limited profile may not
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_limited_profile_can_neither_open_play_nor_mark_what_it_may_not_see() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    let lib = podcasts(&r).await;
+    let late = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/late.xml")).await.unwrap();
+    let hash = crate::store::Episode::hash_of("late-1");
+    let id = format!("{late}:{hash}");
+    let set = Settings::default();
+    assert_eq!(code(crate::commands::play_episode(&r.app, &person(), &r.kid, late, &hash, false).await), 404);
+    assert_eq!(code(crate::commands::played(&r.app, &person(), &r.kid, late, &hash, true).await), 404);
+    for (name, ask) in [
+        (sources::ABOUT, asked(&[("episode", json!(id))])),
+        (sources::EPISODE, asked(&[("episode", json!(id))])),
+        (sources::ABOUT, asked(&[("podcast", json!(late))])),
+        (sources::LATEST, asked(&[])),
+        (sources::CONTINUE, asked(&[])),
+        (sources::PODCASTS, asked(&[])),
+    ] {
+        let rows = serde_json::to_string(&r.app.rows(&person(), &set, &r.kid, name, &ask).await.unwrap()).unwrap();
+        assert!(!rows.contains("late-1") && !rows.contains("Late Show"), "{name}: {rows}");
+    }
+    let w = r.world.lock().unwrap();
+    assert!(w.tickets.is_empty() && w.history.is_empty(), "something was done for a person who may not");
+}
+
+#[tokio::test]
+async fn favourites_and_what_was_played_are_each_persons_own() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    let (lib, shows_lib) = (radio(&r).await, podcasts(&r).await);
+    let (id, _) = station(&r, &lib, "One", "https://one.example/live").await;
+    station(&r, &lib, "Two", "https://two.example/live").await;
+    crate::commands::favourite(&r.app, &r.kid, id, true).await.unwrap();
+    let set = Settings::default();
+    let ask = || asked(&[("show", json!("favourites")), ("library", json!(lib))]);
+    let theirs = r.app.rows(&person(), &set, &r.kid, sources::STATIONS, &ask()).await.unwrap();
+    assert!(theirs.len() == 1 && theirs[0]["title"] == "One", "{theirs:?}");
+    assert!(r.app.rows(&admin(), &set, &r.admin, sources::STATIONS, &ask()).await.unwrap().is_empty(), "another's favourite was shown");
+    crate::commands::favourite(&r.app, &r.kid, id, false).await.unwrap();
+    assert!(r.app.rows(&person(), &set, &r.kid, sources::STATIONS, &ask()).await.unwrap().is_empty());
+    // Played, for one person.
+    let story = r.app.subscribe(&r.admin.module, &shows_lib, &format!("http://{feeds}/story.xml")).await.unwrap();
+    let hash = crate::store::Episode::hash_of("story-1");
+    crate::commands::played(&r.app, &person(), &r.kid, story, &hash, true).await.unwrap();
+    let left = |w: Who, h: Hosts| {
+        let (r, set) = (&r, &set);
+        async move {
+            r.app
+                .rows(&w, set, &h, sources::EPISODES, &asked(&[("podcast", json!(story)), ("show", json!("unplayed"))]))
+                .await
+                .unwrap()
+                .len()
+        }
+    };
+    assert_eq!((left(person(), r.kid.clone()).await, left(admin(), r.admin.clone()).await), (0, 1));
+}
+
+#[tokio::test]
+async fn what_an_administrator_does_is_never_offered_to_anyone_else() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    let (lib, shows_lib) = (radio(&r).await, podcasts(&r).await);
+    let (id, _) = station(&r, &lib, "One", "https://one.example/live").await;
+    let story = r.app.subscribe(&r.admin.module, &shows_lib, &format!("http://{feeds}/story.xml")).await.unwrap();
+    let ep = format!("{story}:{}", crate::store::Episode::hash_of("story-1"));
+    let set = Settings::default();
+    let ask =
+        asked(&[("station", json!(id)), ("episode", json!(ep)), ("podcast", json!(story)), ("library", json!(lib)), ("q", json!("one"))]);
+    for name in sources::NAMES {
+        let rows = r.app.rows(&person(), &set, &r.admin, name, &ask).await.unwrap();
+        for op in serde_json::to_string(&rows).unwrap().split("\"op\":\"wittyradio:").skip(1).map(|x| x.split('"').next().unwrap()) {
+            assert!(crate::commands::FOR_ANYBODY.contains(&op), "{name} offers {op}");
+        }
+    }
+    assert_eq!(r.dir.searches.load(Ordering::SeqCst), 0);
+    // The file of shows holds feeds' addresses; what a person's own pages hold never does.
+    assert!(r.app.export_shows().contains("/story.xml"));
+}
+
+#[tokio::test]
+async fn shows_come_from_a_file_once_each_and_the_ones_that_fail_are_named() {
+    let feeds = shows(off()).await;
+    let r = setup(&[feeds], quick()).await;
+    let lib = podcasts(&r).await;
+    r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/story.xml")).await.unwrap();
+    let file = format!(
+        "<opml><body><outline text='Had' xmlUrl='http://{feeds}/story.xml'/><outline text='New' xmlUrl='http://{feeds}/grow.xml'/>\
+         <outline text='Gone' xmlUrl='http://{feeds}/none.xml'/></body></opml>"
+    );
+    let (n, task) = r.app.import_shows(&r.admin.module, &lib, &file).unwrap();
+    assert_eq!(n, 2);
+    task.await.unwrap();
+    assert_eq!(r.app.store.read(|s| s.podcasts.len()), 2);
+    let state = r.app.import_state();
+    assert!(state.left == 0 && state.failed == ["Gone"], "{state:?}");
+    assert_eq!(code(r.app.import_shows(&r.admin.module, &lib, "not a list")), 400);
+}
+
+#[test]
+fn a_library_is_narrowed_and_choosing_again_clears_it() {
+    let ask = asked(&[("search", json!("one")), ("genre", json!("Jazz")), ("tag", json!("country:Netherlands|language:dutch"))]);
+    let n = sources::Narrow::of(&ask);
+    assert_eq!((n.search.as_str(), n.genre.as_str(), n.country.as_str(), n.language.as_str()), ("one", "Jazz", "Netherlands", "dutch"));
+    assert_eq!(n.route("7"), "/library/7?search=one&genre=Jazz&tag=country%3ANetherlands%7Clanguage%3Adutch");
+    assert_eq!(sources::Narrow::default().route("7"), "/library/7");
+    let s = crate::store::Station {
+        title: "One FM".into(),
+        genres: vec!["jazz".into()],
+        country: "Netherlands".into(),
+        language: "Dutch".into(),
+        ..Default::default()
+    };
+    assert!(n.takes(&s));
+    assert!(!sources::Narrow { country: "Austria".into(), ..n }.takes(&s));
+}
+
+// ---------------------------------------------------------------------------
 // The screens, commands and routes the module declares
 // ---------------------------------------------------------------------------
 
@@ -1046,6 +1322,8 @@ fn the_screens_and_routes_declare_what_the_module_answers() {
         ("/episodes/{podcast}/{hash}/stream", "ticket"),
         ("/podcasts", "user"),
         ("/stations", "user"),
+        ("/podcasts.opml", "admin"),
+        ("/picture", "admin"),
     ] {
         assert_eq!(api["paths"][path]["get"]["x-witty-auth"], auth, "{path}");
     }

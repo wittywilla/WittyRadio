@@ -379,13 +379,13 @@ pub async fn station_stream(app: &Arc<App>, user: &str, h: &Hosts, id: i64, tick
         if first {
             app.result(id, None);
             app.store.with(|s| s.apply_facts(id, &facts));
-            crate::library::note_play(&h.module, &st.item, user).await;
+            crate::library::note_play(&h.module, &st.item, user, 0.0).await;
         }
         return Ok(r);
     }
     app.result(id, None);
     app.store.with(|s| s.apply_facts(id, &facts));
-    crate::library::note_play(&h.module, &st.item, user).await;
+    crate::library::note_play(&h.module, &st.item, user, 0.0).await;
     app.live.begin(id);
     guard.station = Some(id);
     let ct = match opened.content_type.as_str() {
@@ -542,7 +542,10 @@ pub async fn episode_stream(app: &App, user: &str, h: &Hosts, podcast: i64, hash
     }
     // A play starts with the first bytes; a seek or a resume is the same play.
     if range.is_none_or(|r| r.starts_with("bytes=0-")) {
-        crate::library::note_play(&h.module, &e.item, user).await;
+        // Where the person had got to stays: only a player knows how far this play goes.
+        let ids = std::slice::from_ref(&e.item);
+        let before = crate::library::mine(&h.me, user, ids).await.remove(&e.item).filter(|m| !m.done).map_or(0.0, |m| m.position);
+        crate::library::note_play(&h.module, &e.item, user, before).await;
     }
     if !e.file.is_empty() {
         let path = app.store.dir().join(&e.file);
@@ -575,6 +578,17 @@ pub async fn episode_stream(app: &App, user: &str, h: &Hosts, podcast: i64, hash
     for (n, v) in pass {
         put(&mut r, n, &v);
     }
+    Ok(r)
+}
+
+/// A picture a directory's entry names, fetched by this module: only one whose address this module
+/// itself sealed for a page.
+pub async fn found_picture(app: &App, sealed: &str) -> Res<Response> {
+    let gone = || Fail::new(404, "not found");
+    let url = app.live.unseal(crate::sources::PICTURES, sealed).filter(|a| valid_stream_url(a)).ok_or_else(gone)?;
+    let (ct, bytes) = crate::library::fetch_picture(&app.client, &url).await.ok_or_else(gone)?;
+    let mut r = answer(200, ct, Body::from(bytes));
+    put(&mut r, "cache-control", "private, max-age=86400");
     Ok(r)
 }
 

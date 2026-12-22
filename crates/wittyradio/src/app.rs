@@ -9,20 +9,20 @@ use crate::{
     directory::{self, DirError, Directory},
     fail::{Fail, Res},
     feed,
-    library::{self, PODCASTS, RADIO},
+    library::{self, Kept, PODCASTS, RADIO},
     net::Client,
-    playlist,
+    opml, playlist,
     relay::Live,
     settings::Settings,
-    store::{BadInput, DIR_BATCH, Episode, Lib, Podcast, Store, now},
+    store::{BadInput, DIR_BATCH, Episode, Lib, Podcast, Station, Store, now},
     stream::{self, StationError, Times},
     text::{clean, safe_name},
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -82,7 +82,37 @@ pub struct App {
     /// What is going on right now.
     pub live: Live,
     pub(crate) checking: AtomicBool,
+    /// The downloads people asked for: waiting or running, or why one failed.
+    pub(crate) downloads: Mutex<HashMap<(i64, String), Download>>,
+    /// One download at a time: two would fight for the disk and the line.
+    turn: tokio::sync::Mutex<()>,
+    import: Mutex<Import>,
+    /// Feed addresses typed into the search box, by who typed them, for the form that takes them.
+    typed: Mutex<HashMap<String, String>>,
 }
+
+/// A download somebody asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Download {
+    /// It waits its turn or is being fetched.
+    Running,
+    /// Why it stopped, in plain words.
+    Failed(String),
+}
+
+/// Shows that are being added from a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Import {
+    /// How many are still to be read.
+    pub left: usize,
+    /// The ones whose feeds couldn't be.
+    pub failed: Vec<String>,
+}
+
+/// How many imported shows are put on the server together.
+const SHOWS_AT_ONCE: usize = 10;
+/// The most failed downloads that are remembered.
+const MOST_FAILED: usize = 200;
 
 /// Lets a round of checks end however it ends.
 struct Round<'a>(&'a AtomicBool);
@@ -142,12 +172,37 @@ fn extension(url: &str, codec: &str) -> String {
 impl App {
     /// The state, started.
     pub fn new(store: Store, client: Arc<Client>, directory: Directory, tuning: Tuning) -> Arc<Self> {
-        Arc::new(Self { store, client, directory: Arc::new(directory), tuning, live: Live::default(), checking: AtomicBool::new(false) })
+        Arc::new(Self {
+            store,
+            client,
+            directory: Arc::new(directory),
+            tuning,
+            live: Live::default(),
+            checking: AtomicBool::new(false),
+            downloads: Mutex::default(),
+            turn: tokio::sync::Mutex::default(),
+            import: Mutex::default(),
+            typed: Mutex::default(),
+        })
     }
 
     /// Whether anything is going on that nobody is waiting for.
     pub fn busy(&self) -> bool {
-        self.checking.load(Ordering::SeqCst) || self.live.listening()
+        self.checking.load(Ordering::SeqCst)
+            || self.live.listening()
+            || self.importing().left > 0
+            || self.fetching().values().any(|d| *d == Download::Running)
+    }
+
+    /// Whether a downloaded file of this library has no item yet. An event comes for every item
+    /// that is added, this module's own too, so this is asked before anything is.
+    pub fn waits_for_items(&self, library: &str) -> bool {
+        let shows: Vec<i64> = self.store.read(|s| s.podcasts.iter().filter(|p| p.library == library).map(|p| p.id).collect());
+        shows.into_iter().any(|p| self.store.episodes(p).iter().any(|e| !e.kept.is_empty() && e.kept_item.is_empty()))
+    }
+
+    fn fetching(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, String), Download>> {
+        self.downloads.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     // -----------------------------------------------------------------------
@@ -173,6 +228,14 @@ impl App {
     pub async fn remove_library(&self, host: &HostClient, id: &str) -> Res<()> {
         if self.store.read(|s| s.library(id).is_none()) {
             return Err(Fail::new(404, "not found"));
+        }
+        // Its downloaded files are the module's to take away: the server only forgets the items.
+        let shows: Vec<i64> = self.store.read(|s| s.podcasts.iter().filter(|p| p.library == id).map(|p| p.id).collect());
+        for show in shows {
+            for e in self.store.episodes(show).into_iter().filter(|e| !e.kept.is_empty()) {
+                library::drop_file(host, id, &e.kept).await?;
+                self.store.change_episode(show, &e.hash, |x| (x.kept, x.kept_item) = Default::default());
+            }
         }
         library::delete(host, id).await?;
         self.forget_library(id);
@@ -232,11 +295,19 @@ impl App {
     /// Follows a show and loads its episodes.
     pub async fn subscribe(&self, host: &HostClient, library: &str, url: &str) -> Res<i64> {
         self.library_of_kind(library, PODCASTS)?;
+        let id = self.follow(library, url).await?;
+        self.sync(host, library).await?;
+        Ok(id)
+    }
+
+    /// Reads a feed and keeps its show; the library's items are the caller's to put. A show that
+    /// was followed before, and whose downloads stayed, is followed again.
+    async fn follow(&self, library: &str, url: &str) -> Res<i64> {
         let url = url.trim().to_owned();
         let feed = feed::fetch(&self.client, &url).await.map_err(bad)?;
         let made = self.store.with(|s| {
-            if s.podcasts.iter().any(|p| p.library == library && p.url == url) {
-                return None;
+            if let Some(p) = s.podcasts.iter_mut().find(|p| p.library == library && p.url == url) {
+                return std::mem::take(&mut p.unfollowed).then_some(p.id);
             }
             s.next += 1;
             let id = s.next;
@@ -252,7 +323,6 @@ impl App {
         });
         let id = made.ok_or_else(|| bad("you already follow this podcast"))?;
         self.apply_feed(id, &feed);
-        self.sync(host, library).await?;
         Ok(id)
     }
 
@@ -296,7 +366,7 @@ impl App {
         eps = fresh;
         // A show can't grow without end: the oldest that were never downloaded go first.
         while eps.len() > MAX_EPISODES {
-            match eps.iter().rposition(|e| e.file.is_empty()) {
+            match eps.iter().rposition(|e| !e.downloaded()) {
                 Some(i) => drop(eps.remove(i)),
                 None => break,
             }
@@ -305,28 +375,53 @@ impl App {
         added
     }
 
-    /// Changes how many of a show's newest episodes are kept on disk, 0 to 50.
-    pub fn update_podcast(&self, id: i64, auto_download: Option<i64>) -> Res<()> {
+    /// Changes how many of a show's newest episodes are downloaded, 0 to 50, and whether one that
+    /// is no longer among them goes again.
+    pub fn update_podcast(&self, id: i64, auto_download: Option<i64>, tidy: Option<bool>) -> Res<()> {
         self.store
             .with(|s| {
                 let p = s.podcasts.iter_mut().find(|p| p.id == id)?;
                 if let Some(n) = auto_download {
                     p.auto_download = n.clamp(0, 50);
                 }
+                if let Some(t) = tidy {
+                    p.tidy = t;
+                }
                 Some(())
             })
             .ok_or_else(|| Fail::new(404, "no such podcast"))
     }
 
-    /// Reads one feed again.
-    pub async fn refresh_podcast(&self, host: &HostClient, id: i64) -> Res<()> {
+    /// Follows a show again whose downloads were kept when it was let go.
+    pub async fn follow_again(&self, host: &HostClient, id: i64) -> Res<()> {
         let (url, library) = self
             .store
-            .read(|s| s.podcast(id).filter(|p| !p.unfollowed).map(|p| (p.url.clone(), p.library.clone())))
+            .read(|s| s.podcast(id).map(|p| (p.url.clone(), p.library.clone())))
             .ok_or_else(|| Fail::new(404, "no such podcast"))?;
+        self.follow(&library, &url).await?;
+        self.sync(host, &library).await
+    }
+
+    /// Reads one feed again, without downloading anything: somebody waits for the answer.
+    pub async fn read_podcast(&self, host: &HostClient, id: i64) -> Res<()> {
+        let (url, library) = self.followed(id)?;
         let feed = feed::fetch(&self.client, &url).await.map_err(|e| Fail::new(502, e))?;
         self.apply_feed(id, &feed);
-        self.auto_download(id).await;
+        self.sync(host, &library).await
+    }
+
+    fn followed(&self, id: i64) -> Res<(String, String)> {
+        self.store
+            .read(|s| s.podcast(id).filter(|p| !p.unfollowed).map(|p| (p.url.clone(), p.library.clone())))
+            .ok_or_else(|| Fail::new(404, "no such podcast"))
+    }
+
+    /// Reads one feed again, and keeps its newest episodes on disk when it says so.
+    pub async fn refresh_podcast(&self, host: &HostClient, id: i64) -> Res<()> {
+        let (url, library) = self.followed(id)?;
+        let feed = feed::fetch(&self.client, &url).await.map_err(|e| Fail::new(502, e))?;
+        self.apply_feed(id, &feed);
+        self.auto_download(host, id).await;
         self.sync(host, &library).await
     }
 
@@ -347,7 +442,7 @@ impl App {
     /// Stops following a show. What was downloaded stays, in the library.
     pub async fn unsubscribe(&self, host: &HostClient, id: i64) -> Res<()> {
         let library = self.store.read(|s| s.podcast(id).map(|p| p.library.clone())).ok_or_else(|| Fail::new(404, "no such podcast"))?;
-        let kept: Vec<Episode> = self.store.episodes(id).into_iter().filter(|e| !e.file.is_empty()).collect();
+        let kept: Vec<Episode> = self.store.episodes(id).into_iter().filter(Episode::downloaded).collect();
         if kept.is_empty() {
             self.store.drop_episodes(id);
             self.store.with(|s| s.podcasts.retain(|p| p.id != id));
@@ -363,21 +458,37 @@ impl App {
         self.sync(host, &library).await
     }
 
-    /// Keeps the newest episodes of a show on disk, as many as it asks for.
-    pub async fn auto_download(&self, id: i64) {
-        let Some(n) = self.store.read(|s| s.podcast(id).map(|p| p.auto_download)).filter(|n| *n > 0) else { return };
+    /// Keeps the newest episodes of a show on disk, as many as it asks for, and takes away the ones
+    /// that were downloaded that way before, when it says so. One somebody asked for always stays.
+    pub async fn auto_download(&self, host: &HostClient, id: i64) {
+        let Some((n, tidy)) = self.store.read(|s| s.podcast(id).map(|p| (p.auto_download, p.tidy))).filter(|(n, _)| *n > 0) else {
+            return;
+        };
         let mut eps = self.store.episodes(id);
         eps.sort_by(|a, b| b.published.cmp(&a.published));
-        for e in eps.into_iter().take(usize::try_from(n).unwrap_or(0)) {
-            if let Err(f) = self.download(id, &e.hash).await {
-                eprintln!("wittyradio: an episode wasn't downloaded: {}", f.message);
+        let n = usize::try_from(n).unwrap_or(0);
+        let mut all = true;
+        for e in eps.iter().take(n).filter(|e| !e.downloaded()) {
+            match self.download(host, id, &e.hash).await {
+                Ok(()) => drop(self.store.change_episode(id, &e.hash, |e| e.auto = true)),
+                Err(f) => {
+                    all = false;
+                    eprintln!("wittyradio: an episode wasn't downloaded: {}", f.message);
+                }
+            }
+        }
+        // Nothing goes while its replacement hasn't come.
+        if tidy && all {
+            for e in eps.iter().skip(n).filter(|e| e.auto && e.downloaded()) {
+                if let Err(f) = self.remove_files(host, id, &e.hash).await {
+                    eprintln!("wittyradio: an old episode couldn't be removed: {}", f.message);
+                }
             }
         }
     }
 
-    /// Saves an episode in the module's folder, where the relay plays it from. It never replaces a
-    /// file that is there, and says no before anything is written when the library keeps none.
-    pub async fn download(&self, podcast: i64, hash: &str) -> Res<()> {
+    /// The show and its library, when an episode of it can be downloaded.
+    fn keeps(&self, podcast: i64, hash: &str) -> Res<(Podcast, Lib, Episode)> {
         let (p, lib) = self
             .store
             .read(|s| s.podcast(podcast).and_then(|p| s.library(&p.library).map(|l| (p.clone(), l.clone()))))
@@ -385,41 +496,127 @@ impl App {
         if lib.read_only {
             return Err(Fail::new(403, "this library is read-only, so it keeps no downloaded episodes"));
         }
-        let eps = self.store.episodes(podcast);
-        let e = eps.iter().find(|e| e.hash == hash).cloned().ok_or_else(|| Fail::new(404, "no such episode"))?;
-        let dir = self.store.downloads(&p.title);
-        if !e.file.is_empty() && self.store.dir().join(&e.file).is_file() {
+        let e = self.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(|| Fail::new(404, "no such episode"))?;
+        Ok((p, lib, e))
+    }
+
+    /// Downloads an episode in the background: it can take minutes, and the person who asked
+    /// needn't wait. The episode says how it goes.
+    pub fn start_download(self: &Arc<Self>, host: &HostClient, podcast: i64, hash: &str) -> Res<Option<tokio::task::JoinHandle<()>>> {
+        let (p, _, e) = self.keeps(podcast, hash)?;
+        if e.downloaded() {
+            return Ok(None);
+        }
+        let key = (podcast, hash.to_owned());
+        {
+            let mut all = self.fetching();
+            if all.get(&key) == Some(&Download::Running) {
+                return Ok(None);
+            }
+            if all.len() >= MOST_FAILED {
+                all.retain(|_, d| *d == Download::Running);
+            }
+            all.insert(key.clone(), Download::Running);
+        }
+        let (app, host) = (self.clone(), host.clone());
+        Ok(Some(tokio::spawn(async move {
+            let r = app.download(&host, key.0, &key.1).await;
+            if let Err(f) = &r {
+                eprintln!("wittyradio: an episode wasn't downloaded: {}", f.message);
+            }
+            match r {
+                Ok(()) => drop(app.fetching().remove(&key)),
+                Err(f) => drop(app.fetching().insert(key, Download::Failed(f.message))),
+            }
+            if let Err(f) = app.sync(&host, &p.library).await {
+                eprintln!("wittyradio: the library can't be put on the server: {}", f.message);
+            }
+        })))
+    }
+
+    /// How the download of an episode is going, when somebody asked for one.
+    pub fn download_of(&self, podcast: i64, hash: &str) -> Option<Download> {
+        self.fetching().get(&(podcast, hash.to_owned())).cloned()
+    }
+
+    /// Saves an episode in the folder of its library. An explicit one stays in the module's own
+    /// folder, where only the module's relay plays it from: a file of the library's can't carry a
+    /// rating, so a limited profile would see it. It never replaces a file that is there, and says
+    /// no before anything is written when the library keeps none.
+    pub async fn download(&self, host: &HostClient, podcast: i64, hash: &str) -> Res<()> {
+        let _turn = self.turn.lock().await;
+        let (p, lib, e) = self.keeps(podcast, hash)?;
+        if !e.kept.is_empty() || (!e.file.is_empty() && self.store.dir().join(&e.file).is_file()) {
             return Ok(());
         }
         let keep = self.tuning.keep_free;
-        let room = |d: &Path| fs4::available_space(d).unwrap_or(u64::MAX);
-        // The folder doesn't exist yet, so look where it would be made.
-        let probe = if dir.exists() { dir.clone() } else { self.store.dir().to_owned() };
-        if room(&probe) < keep {
+        if fs4::available_space(self.store.dir()).is_ok_and(|n| n < keep) {
             return Err(Fail::new(507, "the disk is nearly full"));
         }
-        let saved = tokio::time::timeout(MAX_DOWNLOAD_TIME, self.fetch_to(&e, &dir, keep))
+        let (part, size) = tokio::time::timeout(MAX_DOWNLOAD_TIME, self.fetch_to(&e, &self.store.parts(), keep))
             .await
             .map_err(|_| Fail::new(502, "the download took too long"))??;
-        let (file, size) = saved;
-        let rel = file
-            .strip_prefix(self.store.dir())
-            .map_or_else(|_| file.to_string_lossy().into_owned(), |r| r.to_string_lossy().replace('\\', "/"));
-        let mut eps = self.store.episodes(podcast);
-        if let Some(x) = eps.iter_mut().find(|x| x.hash == hash) {
-            x.file = rel;
+        let name = format!("{}{}", safe_name(format!("{} {}", e.published, e.title).trim()), extension(&e.enclosure, &e.codec));
+        let put = self.put_away(host, &p, &lib, &e, &name, &part).await;
+        // Whatever became of it, nothing half done is left behind.
+        drop(tokio::fs::remove_file(&part).await);
+        let (file, kept, kept_item) = put?;
+        let there = self.store.change_episode(podcast, hash, |x| {
             x.size = i64::try_from(size).unwrap_or(i64::MAX);
+            x.auto = false;
+            (x.file, x.kept, x.kept_item) = (file.clone(), kept.clone(), kept_item);
+        });
+        if !there {
+            // The show went while its episode came.
+            if !kept.is_empty() {
+                library::drop_file(host, &lib.id, &kept).await?;
+            }
+            if !file.is_empty() {
+                drop(tokio::fs::remove_file(self.store.dir().join(&file)).await);
+            }
         }
-        self.store.set_episodes(podcast, &eps);
         Ok(())
     }
 
+    /// Moves a fetched episode to where it is kept: the module's own file, the library's, and the
+    /// library's item of it.
+    async fn put_away(
+        &self,
+        host: &HostClient,
+        p: &Podcast,
+        lib: &Lib,
+        e: &Episode,
+        name: &str,
+        part: &Path,
+    ) -> Res<(String, String, String)> {
+        if !e.explicit
+            && let Kept::Library(path, item) = library::keep_file(host, &lib.id, &Store::show_folder(&p.title), name, part).await?
+        {
+            return Ok((String::new(), path, item));
+        }
+        let dir = self.store.downloads(&p.title);
+        tokio::fs::create_dir_all(&dir).await.map_err(|_| Fail::new(500, "the folder for episodes can't be made"))?;
+        // A feed chooses the name: it must not replace a file already there.
+        let to = free_name(&dir.join(name));
+        tokio::fs::rename(part, &to).await.map_err(|_| Fail::new(500, "the episode can't be kept"))?;
+        let rel = to
+            .strip_prefix(self.store.dir())
+            .map_or_else(|_| to.to_string_lossy().into_owned(), |r| r.to_string_lossy().replace('\\', "/"));
+        Ok((rel, String::new(), String::new()))
+    }
+
+    /// Fetches an episode into a file of its own that nothing else reads yet: where, and how long.
     async fn fetch_to(&self, e: &Episode, dir: &Path, keep: u64) -> Res<(PathBuf, u64)> {
         use tokio::io::AsyncWriteExt;
         let mut res =
             self.client.get(&e.enclosure, &[("User-Agent", feed::USER_AGENT)]).await.map_err(|err| Fail::new(502, err.to_string()))?;
         if res.status != 200 {
             return Err(Fail::new(502, format!("download failed: {}", res.status)));
+        }
+        // A sign-in page or an apology isn't an episode, whatever the feed calls it.
+        let ct = res.header("content-type").to_ascii_lowercase();
+        if ct.starts_with("text/") || ct.contains("json") || ct.contains("xhtml") {
+            return Err(Fail::new(502, "the show's server sent a page, not sound"));
         }
         tokio::fs::create_dir_all(dir).await.map_err(|_| Fail::new(500, "the folder for episodes can't be made"))?;
         let mut rnd = [0u8; 6];
@@ -446,21 +643,146 @@ impl App {
             Ok(total)
         }
         .await;
-        let total = match result {
-            Ok(t) => t,
+        match result {
+            Ok(total) => Ok((tmp, total)),
             Err(f) => {
                 drop(tokio::fs::remove_file(&tmp).await);
-                return Err(f);
+                Err(f)
             }
-        };
-        // A feed chooses the name: it must not replace a file already there.
-        let name = format!("{}{}", safe_name(format!("{} {}", e.published, e.title).trim()), extension(&e.enclosure, &e.codec));
-        let to = free_name(&dir.join(name));
-        if tokio::fs::rename(&tmp, &to).await.is_err() {
-            drop(tokio::fs::remove_file(&tmp).await);
-            return Err(Fail::new(500, "the episode can't be kept"));
         }
-        Ok((to, total))
+    }
+
+    /// Takes an episode's file away, wherever it is. The episode stays, to stream.
+    async fn remove_files(&self, host: &HostClient, podcast: i64, hash: &str) -> Res<()> {
+        let library =
+            self.store.read(|s| s.podcast(podcast).map(|p| p.library.clone())).ok_or_else(|| Fail::new(404, "no such podcast"))?;
+        let e = self.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(|| Fail::new(404, "no such episode"))?;
+        if !e.kept.is_empty() {
+            library::drop_file(host, &library, &e.kept).await?;
+        }
+        if !e.file.is_empty() {
+            let path = self.store.dir().join(&e.file);
+            match tokio::fs::remove_file(&path).await {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(Fail::new(500, "the file can't be removed")),
+                _ => {}
+            }
+            // Its show's folder goes with its last file; one that still has files stays.
+            if let Some(dir) = path.parent() {
+                drop(tokio::fs::remove_dir(dir).await);
+            }
+        }
+        self.store.change_episode(podcast, hash, |x| {
+            (x.file, x.kept, x.kept_item) = Default::default();
+            (x.size, x.auto) = (0, false);
+        });
+        Ok(())
+    }
+
+    /// Removes a downloaded episode's file. One of a show that is no longer followed goes with it,
+    /// for nothing else keeps it here.
+    pub async fn remove_download(&self, host: &HostClient, podcast: i64, hash: &str) -> Res<()> {
+        self.remove_files(host, podcast, hash).await?;
+        self.fetching().remove(&(podcast, hash.to_owned()));
+        let (library, unfollowed) = self
+            .store
+            .read(|s| s.podcast(podcast).map(|p| (p.library.clone(), p.unfollowed)))
+            .ok_or_else(|| Fail::new(404, "no such podcast"))?;
+        if unfollowed {
+            let left: Vec<Episode> = self.store.episodes(podcast).into_iter().filter(Episode::downloaded).collect();
+            if left.is_empty() {
+                self.store.drop_episodes(podcast);
+                self.store.with(|s| s.podcasts.retain(|p| p.id != podcast));
+            } else {
+                self.store.set_episodes(podcast, &left);
+            }
+        }
+        self.sync(host, &library).await
+    }
+
+    /// Follows the shows of an OPML file, passing over those already followed: how many there are
+    /// to add. Their feeds are read in the background, one after another, for there can be hundreds.
+    pub fn import_shows(self: &Arc<Self>, host: &HostClient, library: &str, text: &str) -> Res<(usize, tokio::task::JoinHandle<()>)> {
+        self.library_of_kind(library, PODCASTS)?;
+        let found = opml::read(text).map_err(bad)?;
+        if found.is_empty() {
+            return Err(bad("No shows were found in that file."));
+        }
+        let have: HashSet<String> =
+            self.store.read(|s| s.podcasts.iter().filter(|p| p.library == library && !p.unfollowed).map(|p| p.url.clone()).collect());
+        let new: Vec<opml::Outline> = found.into_iter().filter(|o| !have.contains(&o.feed)).collect();
+        let n = new.len();
+        {
+            let mut i = self.importing();
+            if i.left > 0 {
+                return Err(Fail::new(409, "shows are being added already"));
+            }
+            *i = Import { left: n, failed: Vec::new() };
+        }
+        let (app, host, library) = (self.clone(), host.clone(), library.to_owned());
+        let task = tokio::spawn(async move {
+            for (i, o) in new.into_iter().enumerate() {
+                let r = app.follow(&library, &o.feed).await;
+                {
+                    let mut now = app.importing();
+                    now.left = now.left.saturating_sub(1);
+                    if r.is_err() {
+                        now.failed.push(if o.title.is_empty() { "a show without a name".to_owned() } else { o.title });
+                    }
+                }
+                // The library fills as the feeds come, without being put again for every one.
+                if (i % SHOWS_AT_ONCE == SHOWS_AT_ONCE - 1 || i + 1 == n)
+                    && let Err(f) = app.sync(&host, &library).await
+                {
+                    eprintln!("wittyradio: the library can't be put on the server: {}", f.message);
+                }
+            }
+        });
+        Ok((n, task))
+    }
+
+    fn importing(&self) -> std::sync::MutexGuard<'_, Import> {
+        self.import.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// An administrator has seen what an import left out.
+    pub fn import_seen(&self) {
+        self.importing().failed.clear();
+    }
+
+    fn typed_by(&self) -> std::sync::MutexGuard<'_, HashMap<String, String>> {
+        self.typed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keeps a feed address somebody typed into the search box, in memory alone.
+    pub fn remember_typed(&self, person: &str, url: &str) {
+        self.typed_by().insert(person.to_owned(), url.chars().take(2000).collect());
+    }
+
+    /// The address this person typed, for the form that takes it.
+    pub fn typed(&self, person: &str) -> String {
+        self.typed_by().get(person).cloned().unwrap_or_default()
+    }
+
+    /// The address has done its work.
+    pub fn forget_typed(&self, person: &str) {
+        self.typed_by().remove(person);
+    }
+
+    /// How the last import is going.
+    pub fn import_state(&self) -> Import {
+        self.importing().clone()
+    }
+
+    /// The shows followed, as an OPML file any podcast app reads. Their feeds' addresses are in it,
+    /// so it is an administrator's alone.
+    pub fn export_shows(&self) -> String {
+        opml::write(&self.store.read(|s| {
+            s.podcasts
+                .iter()
+                .filter(|p| !p.unfollowed)
+                .map(|p| opml::Outline { title: p.title.clone(), feed: p.url.clone() })
+                .collect::<Vec<_>>()
+        }))
     }
 
     // -----------------------------------------------------------------------
@@ -656,6 +978,29 @@ impl App {
         self.sync(host, &library).await
     }
 
+    /// Reads one station that came from the directory again, now.
+    pub async fn update_from_directory(&self, host: &HostClient, settings: &Settings, id: i64) -> Res<()> {
+        Self::need_directory(settings)?;
+        let (source_id, library) = self
+            .store
+            .read(|s| s.station(id).map(|x| (x.source_id.clone(), x.library.clone())))
+            .ok_or_else(|| Fail::new(404, "not found"))?;
+        if source_id.is_empty() {
+            return self.look_up(host, settings, id).await;
+        }
+        let found = self.directory.by_id(&[source_id]).await?;
+        let Some(st) = found.into_iter().next() else {
+            self.store.with(|s| {
+                if let Some(x) = s.station_mut(id) {
+                    (x.dir_gone, x.dir_checked) = (true, now());
+                }
+            });
+            return Err(Fail::new(404, "the directory no longer lists this station"));
+        };
+        self.store.with(|s| s.apply_directory_refresh(id, &st, now()));
+        self.sync(host, &library).await
+    }
+
     /// Reads again the stations that came from the directory, in small batches with a pause between
     /// them, a little at a time on low-end machines.
     pub async fn refresh_from_directory(&self) -> Result<(), DirError> {
@@ -704,6 +1049,23 @@ impl App {
                 eprintln!("wittyradio: the radio library can't be put on the server: {}", e.message);
             }
         }
+    }
+
+    /// The station a person asks about, if they may see it: an administrator sees them all.
+    pub async fn station_for(&self, admin: bool, me: &HostClient, id: i64) -> Res<Station> {
+        let gone = || Fail::new(404, "This station can't be found.");
+        let st = self.store.read(|s| s.station(id).cloned()).ok_or_else(gone)?;
+        if admin || library::sees_any(me, std::slice::from_ref(&st.item)).await { Ok(st) } else { Err(gone()) }
+    }
+
+    /// The episode a person asks about, if they may see it. What an administrator may do to a show
+    /// is asked elsewhere: here only what the server lets anyone play counts, for them too.
+    pub async fn episode_for(&self, me: &HostClient, podcast: i64, hash: &str) -> Res<(Podcast, Episode)> {
+        let gone = || Fail::new(404, "This episode can't be found.");
+        let p = self.store.read(|s| s.podcast(podcast).cloned()).ok_or_else(gone)?;
+        let e = self.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(gone)?;
+        let there = !e.item.is_empty() && library::sees_any(me, std::slice::from_ref(&e.item)).await;
+        if there { Ok((p, e)) } else { Err(gone()) }
     }
 
     /// Looks for a show to follow, with the keys of the open index when an administrator gave them.
