@@ -99,6 +99,8 @@ fn episode_entry(p: &Podcast, e: &Episode) -> LibraryEntry {
         title: if e.title.is_empty() { "Episode".to_owned() } else { cut(&e.title, 500) },
         tags: vec![cut(&p.title, 64)],
         fields: fields(f),
+        // The same age, as the server holds every item to a person's limit.
+        rating: e.explicit.then(|| host::RatingValue { system: "us-tv".into(), value: "TV-MA".into() }),
     }
 }
 
@@ -137,7 +139,7 @@ pub fn station_entries(state: &State, library: &str) -> Vec<LibraryEntry> {
 
 /// Makes a library.
 pub async fn create(host: &HostClient, name: &str, kind: &str) -> Res<String> {
-    Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into() }).await?.id)
+    Ok(host.create_library(&LibraryNew { name: name.into(), kind: kind.into(), folder: None }).await?.id)
 }
 
 /// Removes a library with its items. One that is gone already is as good.
@@ -294,8 +296,8 @@ pub async fn seen_items(me: &HostClient, ids: &[String]) -> std::collections::Ha
 
 /// Notes that a person played an item: the server keeps it as their history, which is what "last
 /// played" is. A failure is only logged; nobody's listening waits on it.
-pub async fn note_play(host: &HostClient, item: &str, person: i64) {
-    let put = host::HistoryPut { person, position: Some(0.0), done: None };
+pub async fn note_play(host: &HostClient, item: &str, person: &str) {
+    let put = host::HistoryPut { person: person.to_owned(), position: Some(0.0), done: None };
     if let Err(e) = host.put_history(item, &put).await {
         eprintln!("wittyradio: a play couldn't be noted: {}", e.title);
     }
@@ -303,7 +305,7 @@ pub async fn note_play(host: &HostClient, item: &str, person: i64) {
 
 /// When this person last played each of these items (seconds since 1970): only theirs, and only
 /// those they have played.
-pub async fn last_played(me: &HostClient, person: i64, ids: &[String]) -> HashMap<String, i64> {
+pub async fn last_played(me: &HostClient, person: &str, ids: &[String]) -> HashMap<String, i64> {
     let mut out = HashMap::new();
     for chunk in ids.chunks(500) {
         let q = ListItemsParams {

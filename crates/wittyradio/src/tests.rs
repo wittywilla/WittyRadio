@@ -50,7 +50,7 @@ struct World {
     libraries: Vec<host::Library>,
     items: Vec<host::Item>,
     pictures: BTreeMap<String, usize>,
-    history: Vec<(String, i64)>,
+    history: Vec<(String, String)>,
     next: u32,
 }
 
@@ -153,10 +153,10 @@ impl HostApi for Fake {
             .cloned()
             .map(|mut i| {
                 // Only the person asked about: their own history, and only when it was asked for.
-                if let Some(p) = q.watched_by.as_deref().and_then(|p| p.parse::<i64>().ok()) {
+                if let Some(p) = q.watched_by.as_deref() {
                     let at = "2026-12-01T10:00:00Z".parse().unwrap();
-                    if w.history.iter().any(|(item, who)| *item == i.id && *who == p) {
-                        i.watched = vec![host::ItemWatched { person: p, done: false, position: Some(0.0), at: Some(at) }];
+                    if w.history.iter().any(|(item, who)| *item == i.id && who == p) {
+                        i.watched = vec![host::ItemWatched { person: p.to_owned(), done: false, position: Some(0.0), at: Some(at) }];
                     }
                 }
                 i
@@ -219,10 +219,10 @@ async fn setup_with(servers: &[SocketAddr], tuning: Tuning, own: Option<Arc<Clie
 }
 
 fn admin() -> Who {
-    Who { id: 1, admin: true }
+    Who { id: "1".into(), admin: true }
 }
 fn person() -> Who {
-    Who { id: 2, admin: false }
+    Who { id: "2".into(), admin: false }
 }
 
 async fn body(r: Response) -> Vec<u8> {
@@ -553,34 +553,34 @@ async fn episodes_play_from_the_file_or_through_this_server_with_ranges() {
     let id = r.app.subscribe(&r.admin.module, &lib, &format!("http://{feeds}/feed.xml")).await.unwrap();
     let (one, two) = (crate::store::Episode::hash_of("made-up-1"), crate::store::Episode::hash_of("made-up-2"));
     // Not downloaded: the show's own server, through this one, with Range passed on.
-    let all = relay::episode_stream(&r.app, 2, &r.admin, id, &one, None).await.unwrap();
+    let all = relay::episode_stream(&r.app, "2", &r.admin, id, &one, None).await.unwrap();
     assert_eq!(all.status(), 200);
     assert_eq!(all.headers()[header::CONTENT_TYPE], "audio/mpeg");
     assert!(all.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
     assert_eq!(body(all).await, FILE);
-    let part = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=0-3")).await.unwrap();
+    let part = relay::episode_stream(&r.app, "2", &r.admin, id, &one, Some("bytes=0-3")).await.unwrap();
     assert_eq!(
         (part.status().as_u16(), part.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
         (206, "bytes 0-3/20".to_owned())
     );
     assert_eq!(body(part).await, b"0123");
     // What isn't sound is passed as nothing a browser would open.
-    let page = relay::episode_stream(&r.app, 2, &r.admin, id, &two, None).await.unwrap();
+    let page = relay::episode_stream(&r.app, "2", &r.admin, id, &two, None).await.unwrap();
     assert_eq!(page.headers()[header::CONTENT_TYPE], "application/octet-stream");
     // Downloaded: the file, with the ranges a file has.
     r.app.download(id, &one).await.unwrap();
-    let file = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
+    let file = relay::episode_stream(&r.app, "2", &r.admin, id, &one, Some("bytes=5-9")).await.unwrap();
     assert_eq!(
         (file.status().as_u16(), file.headers()[header::CONTENT_RANGE].to_str().unwrap().to_owned()),
         (206, "bytes 5-9/20".to_owned())
     );
     assert_eq!(body(file).await, b"56789");
-    let past = relay::episode_stream(&r.app, 2, &r.admin, id, &one, Some("bytes=50-")).await.unwrap();
+    let past = relay::episode_stream(&r.app, "2", &r.admin, id, &one, Some("bytes=50-")).await.unwrap();
     assert_eq!(past.status(), 416);
     // Who may hear it is the server's say: a kid has no explicit episode, and nobody has an unknown one.
-    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.kid, id, &two, None).await), 404);
-    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.admin, id, "nothing", None).await), 404);
-    assert_eq!(code(relay::episode_stream(&r.app, 2, &r.admin, 999, &one, None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, "2", &r.kid, id, &two, None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, "2", &r.admin, id, "nothing", None).await), 404);
+    assert_eq!(code(relay::episode_stream(&r.app, "2", &r.admin, 999, &one, None).await), 404);
 }
 
 #[tokio::test]
@@ -679,7 +679,7 @@ async fn a_station_that_never_answers_is_given_up() {
     let (id, _) = station(&r, &lib, "Quiet", &format!("http://{silent}/s")).await;
     let failed = r.app.check_station(&r.admin.module, id).await.unwrap().expect("a station that says nothing is not on air");
     assert!(matches!(failed, crate::stream::StationError::Unreachable(_)), "{failed:?}");
-    assert_eq!(code(relay::station_stream(&r.app, 2, &r.admin, id, None).await), 502);
+    assert_eq!(code(relay::station_stream(&r.app, "2", &r.admin, id, None).await), 502);
     assert_eq!(r.app.store.read(|s| s.station(id).unwrap().fail_count), 2);
 }
 
@@ -691,25 +691,25 @@ async fn a_station_is_relayed_as_sound_and_never_as_a_page() {
     let (audio_id, _) = station(&r, &lib, "Audio", &format!("http://{st}/audio")).await;
     let (page_id, _) = station(&r, &lib, "Page", &format!("http://{st}/page")).await;
     let (gone_id, _) = station(&r, &lib, "Gone", &format!("http://{st}/gone")).await;
-    let ok = relay::station_stream(&r.app, 2, &r.admin, audio_id, None).await.unwrap();
+    let ok = relay::station_stream(&r.app, "2", &r.admin, audio_id, None).await.unwrap();
     assert_eq!(ok.status(), 200);
     assert_eq!(ok.headers()[header::CONTENT_TYPE], "audio/mpeg");
     assert!(ok.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
     assert_eq!(ok.headers()["x-content-type-options"], "nosniff");
     assert_eq!(ok.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(body(ok).await, b"mp3 bytes");
-    let page = relay::station_stream(&r.app, 2, &r.admin, page_id, None).await.unwrap_err();
+    let page = relay::station_stream(&r.app, "2", &r.admin, page_id, None).await.unwrap_err();
     assert!(page.status == 502 && !page.body().to_string().contains("<script>"), "a web page came through: {page}");
-    assert_eq!(code(relay::station_stream(&r.app, 2, &r.admin, gone_id, None).await), 502);
-    assert_eq!(code(relay::station_stream(&r.app, 2, &r.admin, 4040, None).await), 404);
+    assert_eq!(code(relay::station_stream(&r.app, "2", &r.admin, gone_id, None).await), 502);
+    assert_eq!(code(relay::station_stream(&r.app, "2", &r.admin, 4040, None).await), 404);
     // Listening is noted: it was heard, the others weren't.
     let (heard, missed) = r.app.store.read(|s| (s.station(audio_id).unwrap().last_ok, s.station(page_id).unwrap().fail_count));
     assert!(heard > 0 && missed > 0);
     // Too many at once is told to wait.
     for _ in 0..relay::STREAMS_PER_USER {
-        assert!(r.app.live.take_stream(9));
+        assert!(r.app.live.take_stream("9"));
     }
-    let busy = relay::station_stream(&r.app, 9, &r.admin, audio_id, None).await.unwrap_err();
+    let busy = relay::station_stream(&r.app, "9", &r.admin, audio_id, None).await.unwrap_err();
     assert_eq!((busy.status, busy.retry_after), (503, Some(30)));
 }
 
@@ -724,11 +724,11 @@ async fn what_a_person_last_played_is_theirs_alone() {
         serde_json::to_value(&v).unwrap().as_array().unwrap().iter().find(|s| s["id"] == id).unwrap().get("lastPlayed").cloned()
     };
     assert_eq!(last(r.app.station_views(&person(), &r.admin).await, id), None, "nothing played yet");
-    body(relay::station_stream(&r.app, 2, &r.admin, id, None).await.unwrap()).await;
+    body(relay::station_stream(&r.app, "2", &r.admin, id, None).await.unwrap()).await;
     assert!(last(r.app.station_views(&person(), &r.admin).await, id).is_some_and(|t| t.as_i64().unwrap() > 0), "the play wasn't noted");
     assert_eq!(last(r.app.station_views(&person(), &r.admin).await, other), None, "a station not played");
     // Another account, and an administrator, see nothing of it.
-    assert_eq!(last(r.app.station_views(&Who { id: 3, admin: false }, &r.admin).await, id), None);
+    assert_eq!(last(r.app.station_views(&Who { id: "3".into(), admin: false }, &r.admin).await, id), None);
     assert_eq!(last(r.app.station_views(&admin(), &r.admin).await, id), None);
 }
 
@@ -738,7 +738,7 @@ async fn icy_titles_leave_the_audio_and_the_station_describes_itself() {
     let r = setup(&[st], quick()).await;
     let lib = radio(&r).await;
     let (id, _) = station(&r, &lib, "", &format!("http://{st}/icy")).await;
-    let res = relay::station_stream(&r.app, 2, &r.admin, id, None).await.unwrap();
+    let res = relay::station_stream(&r.app, "2", &r.admin, id, None).await.unwrap();
     assert_eq!(body(res).await, b"aaaabbbb", "metadata left in the audio");
     // What the station said about itself, cleaned, fills the gaps.
     let s = r.app.store.read(|s| s.station(id).unwrap().clone());
@@ -761,7 +761,7 @@ async fn an_hls_station_leads_back_here_and_only_here() {
     let r = setup(&[st], quick()).await;
     let lib = radio(&r).await;
     let (id, _) = station(&r, &lib, "HLS", &format!("http://{st}/live.m3u8")).await;
-    let list = relay::station_stream(&r.app, 2, &r.admin, id, Some("TICKET")).await.unwrap();
+    let list = relay::station_stream(&r.app, "2", &r.admin, id, Some("TICKET")).await.unwrap();
     assert_eq!(list.headers()[header::CONTENT_TYPE], "application/vnd.apple.mpegurl");
     let text = String::from_utf8(body(list).await).unwrap();
     assert!(!text.contains(&st.to_string()) && !text.contains("seg1.aac"), "station addresses reached the player:\n{text}");
@@ -769,35 +769,35 @@ async fn an_hls_station_leads_back_here_and_only_here() {
     assert_eq!(links.len(), 2, "{text}");
     assert!(links.iter().all(|l| l.ends_with("&ticket=TICKET")), "a player that can't sign in must keep its ticket: {links:?}");
     let sealed = |l: &str| l.trim_start_matches("hls?u=").split('&').next().unwrap().to_owned();
-    let seg = relay::station_part(&r.app, 2, &r.admin, id, &sealed(links[0]), None, None).await.unwrap();
+    let seg = relay::station_part(&r.app, "2", &r.admin, id, &sealed(links[0]), None, None).await.unwrap();
     assert!(
         seg.headers()["content-security-policy"].to_str().unwrap().contains("sandbox")
             && seg.headers()["x-content-type-options"] == "nosniff"
     );
     assert!(String::from_utf8_lossy(&body(seg).await).contains("AUDIO"));
-    assert_eq!(relay::station_part(&r.app, 2, &r.admin, id, &sealed(links[1]), None, None).await.unwrap().status(), 200);
+    assert_eq!(relay::station_part(&r.app, "2", &r.admin, id, &sealed(links[1]), None, None).await.unwrap().status(), 200);
     let now = relay::station_now(&r.app, &r.admin, id).await.unwrap();
     assert!(now.live && now.title == "Track Name", "{now:?}");
     assert!(r.app.store.read(|s| s.station(id).unwrap().hls), "not noted as HLS");
     // A sealed address belongs to its station, and nothing unsealed is fetched.
     let (other, _) = station(&r, &lib, "Other", &format!("http://{st}/other")).await;
-    assert_eq!(code(relay::station_part(&r.app, 2, &r.admin, other, &sealed(links[0]), None, None).await), 403);
+    assert_eq!(code(relay::station_part(&r.app, "2", &r.admin, other, &sealed(links[0]), None, None).await), 403);
     let forged = base64::Engine::encode(&base64::prelude::BASE64_URL_SAFE_NO_PAD, format!("http://{st}/private"));
     for u in [forged.as_str(), "", "!!!"] {
-        assert_eq!(code(relay::station_part(&r.app, 2, &r.admin, id, u, None, None).await), 403, "{u}");
+        assert_eq!(code(relay::station_part(&r.app, "2", &r.admin, id, u, None, None).await), 403, "{u}");
     }
     assert_eq!(private.load(Ordering::SeqCst), 0, "an unsigned address was fetched");
     // A sealed address that serves a page later is still refused.
     let page = r.app.live.seal(id, &format!("http://{st}/page.aac"));
-    let refused = relay::station_part(&r.app, 2, &r.admin, id, &page, None, None).await.unwrap_err();
+    let refused = relay::station_part(&r.app, "2", &r.admin, id, &page, None, None).await.unwrap_err();
     assert!(refused.status == 502 && !refused.body().to_string().contains("<script>"));
     // Playlists within playlists lead back here too.
     let (nested, _) = station(&r, &lib, "Nested", &format!("http://{st}/nested.m3u8")).await;
-    let n = String::from_utf8(body(relay::station_stream(&r.app, 2, &r.admin, nested, None).await.unwrap()).await).unwrap();
+    let n = String::from_utf8(body(relay::station_stream(&r.app, "2", &r.admin, nested, None).await.unwrap()).await).unwrap();
     assert!(!n.contains(&st.to_string()) && n.contains("hls?"), "{n}");
     // Encrypted: refused and marked, and the key is never asked for.
     let (locked, _) = station(&r, &lib, "Locked", &format!("http://{st}/locked.m3u8")).await;
-    let e = relay::station_stream(&r.app, 2, &r.admin, locked, None).await.unwrap_err();
+    let e = relay::station_stream(&r.app, "2", &r.admin, locked, None).await.unwrap_err();
     assert!(e.status == 502 && e.message.contains("encrypted"), "{e}");
     assert_eq!(private.load(Ordering::SeqCst), 0, "a key was fetched");
     // With the real client, a sealed address can't reach this machine at all.
@@ -805,7 +805,7 @@ async fn an_hls_station_leads_back_here_and_only_here() {
     let rl = radio(&real).await;
     let (rid, _) = station(&real, &rl, "Real", &format!("http://{st}/live.m3u8")).await;
     let inner = real.app.live.seal(rid, &format!("http://{st}/private"));
-    assert_eq!(code(relay::station_part(&real.app, 2, &real.admin, rid, &inner, None, None).await), 502);
+    assert_eq!(code(relay::station_part(&real.app, "2", &real.admin, rid, &inner, None, None).await), 502);
     assert_eq!(private.load(Ordering::SeqCst), 0, "reached this machine");
 }
 

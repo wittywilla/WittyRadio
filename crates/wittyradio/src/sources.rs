@@ -127,7 +127,7 @@ pub fn page(req: &SourceRequest, all: Vec<Row>) -> SourceAnswer {
     let total = all.len();
     let items: Vec<Row> = all.into_iter().skip(start).take(take).collect();
     let end = start + items.len();
-    SourceAnswer { next: (end < total).then(|| end.to_string()), items, total: Some(i64::try_from(total).unwrap_or(i64::MAX)) }
+    SourceAnswer { next: (end < total).then(|| end.to_string()), items, total: Some(i64::try_from(total).unwrap_or(i64::MAX)), ..SourceAnswer::default() }
 }
 
 fn escape(s: &str) -> String {
@@ -528,7 +528,7 @@ impl App {
         let at = now();
         let seen = self.visible_stations(who, h).await;
         let ids: Vec<String> = seen.iter().map(|s| s.item.clone()).filter(|i| !i.is_empty()).collect();
-        let played = library::last_played(&h.me, who.id, &ids).await;
+        let played = library::last_played(&h.me, &who.id, &ids).await;
         seen.into_iter()
             .map(|s| {
                 let st = s.status(at);

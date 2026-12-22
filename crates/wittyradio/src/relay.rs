@@ -67,9 +67,9 @@ struct Title {
 #[derive(Default)]
 struct Inner {
     streams: usize,
-    per_user: HashMap<i64, usize>,
+    per_user: HashMap<String, usize>,
     titles: HashMap<i64, Title>,
-    hls_seen: HashMap<(i64, i64), Instant>,
+    hls_seen: HashMap<(String, i64), Instant>,
 }
 
 /// What is happening right now, in memory: the streams open, and what each station says it is
@@ -101,24 +101,24 @@ impl Live {
     }
 
     /// Takes a place for a stream; none when this server or this person has too many.
-    pub fn take_stream(&self, user: i64) -> bool {
+    pub fn take_stream(&self, user: &str) -> bool {
         let mut i = self.lock();
-        if i.streams >= STREAMS_AT_ONCE || i.per_user.get(&user).copied().unwrap_or(0) >= STREAMS_PER_USER {
+        if i.streams >= STREAMS_AT_ONCE || i.per_user.get(user).copied().unwrap_or(0) >= STREAMS_PER_USER {
             return false;
         }
         i.streams += 1;
-        *i.per_user.entry(user).or_default() += 1;
+        *i.per_user.entry(user.to_owned()).or_default() += 1;
         true
     }
 
     /// Gives a place back.
-    pub fn drop_stream(&self, user: i64) {
+    pub fn drop_stream(&self, user: &str) {
         let mut i = self.lock();
         i.streams = i.streams.saturating_sub(1);
-        if let Some(n) = i.per_user.get_mut(&user) {
+        if let Some(n) = i.per_user.get_mut(user) {
             *n = n.saturating_sub(1);
             if *n == 0 {
-                i.per_user.remove(&user);
+                i.per_user.remove(user);
             }
         }
     }
@@ -163,14 +163,15 @@ impl Live {
     }
 
     /// Notes an HLS request: true when this is a new listen.
-    pub fn hls_tick(&self, user: i64, id: i64) -> bool {
+    pub fn hls_tick(&self, user: &str, id: i64) -> bool {
         let mut i = self.lock();
         Self::entry(&mut i, id);
         if i.hls_seen.len() >= MOST_LIVE {
             i.hls_seen.retain(|_, s| s.elapsed() < LINGER);
         }
-        let first = i.hls_seen.get(&(user, id)).is_none_or(|s| s.elapsed() > LINGER);
-        i.hls_seen.insert((user, id), Instant::now());
+        let key = (user.to_owned(), id);
+        let first = i.hls_seen.get(&key).is_none_or(|s| s.elapsed() > LINGER);
+        i.hls_seen.insert(key, Instant::now());
         first
     }
 
@@ -213,13 +214,13 @@ impl Live {
 /// Holds a place for a stream, and gives it back when the stream ends.
 pub struct Listening {
     app: Arc<App>,
-    user: i64,
+    user: String,
     station: Option<i64>,
 }
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        self.app.live.drop_stream(self.user);
+        self.app.live.drop_stream(&self.user);
         if let Some(id) = self.station {
             self.app.live.end(id);
         }
@@ -334,7 +335,7 @@ pub async fn visible_station(app: &App, h: &Hosts, id: i64) -> Res<Station> {
     Ok(st)
 }
 
-fn serve_playlist(app: &App, user: i64, id: i64, body: &[u8], base: &url::Url, ticket: Option<&str>) -> Res<(Response, bool)> {
+fn serve_playlist(app: &App, user: &str, id: i64, body: &[u8], base: &url::Url, ticket: Option<&str>) -> Res<(Response, bool)> {
     let suffix =
         ticket.map(|t| format!("&ticket={}", url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>())).unwrap_or_default();
     let (out, title) = match hls::rewrite(body, base, &|abs| format!("hls?u={}{suffix}", app.live.seal(id, abs))) {
@@ -354,7 +355,7 @@ fn serve_playlist(app: &App, user: i64, id: i64, body: &[u8], base: &url::Url, t
 
 /// Relays a station: sound that goes on for as long as it is read, or an HLS playlist whose every
 /// address leads back here.
-pub async fn station_stream(app: &Arc<App>, user: i64, h: &Hosts, id: i64, ticket: Option<&str>) -> Res<Response> {
+pub async fn station_stream(app: &Arc<App>, user: &str, h: &Hosts, id: i64, ticket: Option<&str>) -> Res<Response> {
     let st = visible_station(app, h, id).await?;
     if !app.live.take_stream(user) {
         return Err(Fail {
@@ -362,7 +363,7 @@ pub async fn station_stream(app: &Arc<App>, user: i64, h: &Hosts, id: i64, ticke
             ..Fail::new(503, "too many stations are playing right now. Close one, or try again in a moment")
         });
     }
-    let mut guard = Listening { app: app.clone(), user, station: None };
+    let mut guard = Listening { app: app.clone(), user: user.to_owned(), station: None };
     let mut opened = match stream::open(&app.client, &st.url, &app.tuning.times).await {
         Ok(s) => s,
         Err(e) => {
@@ -410,7 +411,7 @@ pub async fn station_now(app: &App, h: &Hosts, id: i64) -> Res<NowPlaying> {
 /// are fetched.
 pub async fn station_part(
     app: &Arc<App>,
-    user: i64,
+    user: &str,
     h: &Hosts,
     id: i64,
     sealed: &str,
@@ -534,7 +535,7 @@ async fn serve_file(path: &std::path::Path, range: Option<&str>) -> Res<Response
 
 /// An episode: the file when it was downloaded, otherwise the show's own server through this one
 /// (private, works for old http:// feeds on https pages), passing Range so seeking works.
-pub async fn episode_stream(app: &App, user: i64, h: &Hosts, podcast: i64, hash: &str, range: Option<&str>) -> Res<Response> {
+pub async fn episode_stream(app: &App, user: &str, h: &Hosts, podcast: i64, hash: &str, range: Option<&str>) -> Res<Response> {
     let e: Episode = app.store.episodes(podcast).into_iter().find(|e| e.hash == hash).ok_or_else(|| Fail::new(404, "not found"))?;
     if e.item.is_empty() || h.me.get_item(&e.item, &witty::host::GetItemParams::default()).await.is_err() {
         return Err(Fail::new(404, "not found"));

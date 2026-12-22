@@ -81,7 +81,7 @@ pub fn hosts_of(cx: &Cx) -> Hosts {
 /// Who is asking, and the module's state.
 pub(crate) async fn gate(cx: &Cx) -> Res<(Arc<App>, Who, Hosts)> {
     let who = cx.person().map(Who::of).ok_or_else(|| Fail::new(401, "Sign in first."))?;
-    if who.id <= 0 {
+    if who.id.is_empty() {
         return Err(Fail::new(401, "Sign in first."));
     }
     Ok((app()?, who, hosts_of(cx)))
@@ -134,17 +134,17 @@ struct Ticket {
 
 async fn station_stream(cx: Cx, Path(id): Path<i64>, Query(q): Query<Ticket>) -> Result<Response, Fail> {
     let (a, who, h) = gate(&cx).await?;
-    relay::station_stream(&a, who.id, &h, id, (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
+    relay::station_stream(&a, &who.id, &h, id, (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
 }
 
 async fn station_hls(cx: Cx, Path(id): Path<i64>, Query(q): Query<Ticket>, headers: HeaderMap) -> Result<Response, Fail> {
     let (a, who, h) = gate(&cx).await?;
-    relay::station_part(&a, who.id, &h, id, &q.u, range_of(&headers).as_deref(), (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
+    relay::station_part(&a, &who.id, &h, id, &q.u, range_of(&headers).as_deref(), (!q.ticket.is_empty()).then_some(q.ticket.as_str())).await
 }
 
 async fn episode_stream(cx: Cx, Path((podcast, hash)): Path<(i64, String)>, headers: HeaderMap) -> Result<Response, Fail> {
     let (a, who, h) = gate(&cx).await?;
-    relay::episode_stream(&a, who.id, &h, podcast, &hash, range_of(&headers).as_deref()).await
+    relay::episode_stream(&a, &who.id, &h, podcast, &hash, range_of(&headers).as_deref()).await
 }
 
 /// The routes of `api.json`.

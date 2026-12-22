@@ -42,8 +42,8 @@ impl Settings {
 /// Who is asking.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Who {
-    /// The person's id; 0 or less is nobody.
-    pub id: i64,
+    /// The person's id, any text the server gives them; empty is nobody.
+    pub id: String,
     /// An administrator.
     pub admin: bool,
 }
@@ -51,7 +51,7 @@ pub struct Who {
 impl Who {
     /// Who a host call says is asking.
     pub fn of(p: &Person) -> Self {
-        Self { id: p.id, admin: p.admin }
+        Self { id: p.id.clone(), admin: p.admin }
     }
 }
 
