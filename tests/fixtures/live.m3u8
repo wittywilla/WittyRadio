@@ -1,0 +1,6 @@
+#EXTM3U
+#EXT-X-TARGETDURATION:6
+#EXTINF:6,Some Band - A Made-Up Song
+seg1.aac
+#EXTINF:6,
+sub/seg.ts

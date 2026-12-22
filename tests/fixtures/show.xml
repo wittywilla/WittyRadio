@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>The Made-Up Hour</title>
+    <description>A show that does not exist.</description>
+    <itunes:author>Nobody In Particular</itunes:author>
+    <itunes:image href="{base}/cover.png"/>
+    <item>
+      <title>First, with an &lt;b&gt;ordinary&lt;/b&gt; title</title>
+      <guid>made-up-1</guid>
+      <pubDate>Mon, 02 Mar 2026 08:00:00 +0000</pubDate>
+      <itunes:duration>12:30</itunes:duration>
+      <itunes:explicit>false</itunes:explicit>
+      <enclosure url="{base}/audio/one.mp3" type="audio/mpeg" length="20"/>
+    </item>
+    <item>
+      <title>Second, for grown-ups</title>
+      <guid>made-up-2</guid>
+      <pubDate>Tue, 03 Mar 2026 08:00:00 +0000</pubDate>
+      <itunes:duration>3600</itunes:duration>
+      <itunes:explicit>true</itunes:explicit>
+      <enclosure url="{base}/audio/two.mp3" type="audio/mpeg" length="20"/>
+    </item>
+  </channel>
+</rss>

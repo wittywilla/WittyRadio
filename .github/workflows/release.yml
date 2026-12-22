@@ -1,0 +1,20 @@
+# Made by witty new, and kept the same by witty workflows. A tag such as v1.2.3 that matches the
+# version in witty.json makes a release: packages for every system, signed in the "release"
+# environment (give it a required reviewer, and the secret WITTY_KEY), and published. Tags with a
+# suffix such as -beta are pre-releases. See docs/RELEASING.md in WittyModule.
+# Signing: WITTY_KEY is the publisher key in the form witty reads. The project's key is switched to
+# it once, by its owner, when the server's and the catalogue's signing run on Rust; until then this
+# workflow stops at signing and publishes nothing. No workflow converts or reads the key otherwise.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    # The most the reusable workflow's jobs may ask for: each asks for less.
+    permissions:
+      contents: write
+    uses: wittywilla/WittyModule/.github/workflows/module-release.yml@sdk/witty-0.10
