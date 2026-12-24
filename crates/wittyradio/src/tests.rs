@@ -57,6 +57,8 @@ struct World {
     likes: Vec<(String, String)>,
     /// The paths and people of the tickets given.
     tickets: Vec<(String, Option<String>)>,
+    /// The libraries the "kid" may not open.
+    closed: Vec<String>,
     /// Whether a module may write into a library's folder here.
     keeps_files: bool,
     /// The files written there, by library and path, and their sizes.
@@ -72,9 +74,10 @@ impl Fake {
     }
 }
 
-/// What the fake server lets a person see: a "kid" sees nothing that is rated for grown-ups.
-fn allowed(token: &str, i: &host::Item) -> bool {
-    token != "kid" || !i.fields.contains_key("wittyradio.contentRating")
+/// What the fake server lets a person see: a "kid" sees nothing that is rated for grown-ups or is in
+/// a library they may not open.
+fn allowed(w: &World, token: &str, i: &host::Item) -> bool {
+    token != "kid" || !(i.fields.contains_key("wittyradio.contentRating") || w.closed.contains(&i.library))
 }
 
 impl HostApi for Fake {
@@ -213,7 +216,7 @@ impl HostApi for Fake {
             .iter()
             .filter(|i| q.library.as_ref().is_none_or(|l| *l == i.library))
             .filter(|i| ids.as_ref().is_none_or(|ids| ids.contains(&i.id.as_str())))
-            .filter(|i| allowed(&token, i))
+            .filter(|i| allowed(&w, &token, i))
             .cloned()
             .map(|mut i| {
                 // Only the person asked about: their own history, and only when it was asked for.
@@ -232,7 +235,7 @@ impl HostApi for Fake {
     }
     async fn get_item(&self, token: String, id: String, _: host::GetItemParams) -> Result<host::Item, Problem> {
         let w = self.world();
-        w.items.iter().find(|i| i.id == id && allowed(&token, i)).cloned().ok_or_else(|| Problem::not_answered("none"))
+        w.items.iter().find(|i| i.id == id && allowed(&w, &token, i)).cloned().ok_or_else(|| Problem::not_answered("none"))
     }
 }
 
@@ -1354,13 +1357,19 @@ async fn a_key_plays_only_what_the_person_sees_and_queues_nothing_else() {
     let r = setup(&[], quick()).await;
     let lib = radio(&r).await;
     let (a, _) = station(&r, &lib, "Alpha", "https://x.example/a").await;
-    let (b, _) = station(&r, &lib, "Beta", "https://x.example/b").await;
+    station(&r, &lib, "Beta", "https://x.example/b").await;
+    let other = r.app.add_library(&r.admin.module, "Grown ups", RADIO).await.unwrap().id;
+    let (c, item) = station(&r, &other, "Gamma", "https://x.example/c").await;
+    r.world.lock().unwrap().closed.push(other.clone());
     let ask = |key: String| witty::module::PlayOpen { key: Some(key), session: "s".into(), ..Default::default() };
     let all = sources::List::library(&lib).encode();
     let p = crate::play::open(&r.app, &person(), &r.admin, &ask(format!("station/{a}?{all}"))).await.unwrap();
     assert_eq!((p.stream, p.queue.len(), p.start), (format!("/stations/{a}/stream"), 2, Some(0)));
-    // The limited profile's host answers for none of them.
-    for id in [a, b] {
-        assert_eq!(code(crate::play::open(&r.app, &person(), &r.kid, &ask(format!("station/{id}"))).await), 404);
-    }
+    // The limited profile plays what it sees, and nothing else: by key, by item or out of a list.
+    let closed = sources::List::library(&other).encode();
+    let p = crate::play::open(&r.app, &person(), &r.kid, &ask(format!("station/{a}?{closed}"))).await.unwrap();
+    assert!(p.queue.is_empty(), "{:?}", p.queue);
+    assert_eq!(code(crate::play::open(&r.app, &person(), &r.kid, &ask(format!("station/{c}"))).await), 404);
+    let by_item = witty::module::PlayOpen { item: Some(item), session: "s".into(), ..Default::default() };
+    assert_eq!(code(crate::play::open(&r.app, &person(), &r.kid, &by_item).await), 404);
 }
