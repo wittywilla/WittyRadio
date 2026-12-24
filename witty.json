@@ -12,6 +12,7 @@
   "server": ">=0.10.0-alpha",
   "summary": "Podcasts and internet radio, as libraries of your server.",
   "description": "docs/description.md",
+  "icon": "icon.svg",
   "categories": [
     "music"
   ],
