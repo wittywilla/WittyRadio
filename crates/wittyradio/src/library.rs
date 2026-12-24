@@ -35,8 +35,12 @@ pub const STATION: &str = "radio";
 const MOST_ITEMS: usize = 20_000;
 /// The most pictures fetched in one go: more come in the next.
 const MOST_PICTURES: usize = 25;
-/// The biggest picture kept.
+/// The biggest picture the server keeps.
 const MAX_PICTURE: usize = 2 << 20;
+/// The biggest picture read from outside: a show's cover is often far larger than what is kept.
+const MAX_FETCHED: usize = 12 << 20;
+/// The longest side of a picture that had to be made again.
+const SIDE: u32 = 1200;
 
 /// The module and the person it acts for, as the host knows each: what only the module may do (keep
 /// libraries) goes through `module`, and what a person may see is asked as that person through `me`.
@@ -243,11 +247,39 @@ pub async fn fetch_picture(client: &Client, url: &str) -> Option<(&'static str, 
         if res.status != 200 {
             return None;
         }
-        let (body, more) = res.read_limited(MAX_PICTURE).await.ok()?;
+        let (body, more) = res.read_limited(MAX_FETCHED).await.ok()?;
         (!more).then_some(body)
     };
     let body = tokio::time::timeout(std::time::Duration::from_secs(20), task).await.ok()??;
-    picture_type(&body).map(|t| (t, body))
+    tokio::task::spawn_blocking(move || keepable(body)).await.ok().flatten()
+}
+
+/// A picture as the server takes it (PNG, JPEG or WebP, at most 2 MB): as it came when it already is
+/// one, else made again, smaller. Nothing else is ever handed on.
+fn keepable(body: Vec<u8>) -> Option<(&'static str, Vec<u8>)> {
+    let kind = picture_type(&body)?;
+    if matches!(kind, "image/png" | "image/jpeg" | "image/webp") && body.len() <= MAX_PICTURE {
+        return Some((kind, body));
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(&body)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(6000), Some(6000), Some(96 << 20));
+    reader.limits(limits);
+    let mut picture = reader.decode().ok()?;
+    if picture.width() > SIDE || picture.height() > SIDE {
+        picture = picture.thumbnail(SIDE, SIDE);
+    }
+    // A logo with see-through parts stays see-through.
+    let (format, kind) = if picture.color().has_alpha() {
+        (image::ImageFormat::Png, "image/png")
+    } else {
+        (image::ImageFormat::Jpeg, "image/jpeg")
+    };
+    let picture = if picture.color().has_alpha() { picture.to_rgba8().into() } else { image::DynamicImage::from(picture.to_rgb8()) };
+    let mut out = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut out, format).ok()?;
+    let out = out.into_inner();
+    (out.len() <= MAX_PICTURE).then_some((kind, out))
 }
 
 /// Gives items the pictures their feeds and stations name, a few at a time: the rest come with the
@@ -281,7 +313,8 @@ pub async fn pictures(host: &HostClient, client: &Client, store: &Store, library
             seen.insert(url.clone(), got);
         }
         let Some(Some((ct, data))) = seen.get(&url) else { continue };
-        if host.put_item_picture(&item, "poster", ct, data.clone()).await.is_err() {
+        if let Err(e) = host.put_item_picture(&item, "poster", ct, data.clone()).await {
+            eprintln!("wittyradio: a picture couldn't be kept: {}", e.title);
             continue;
         }
         if episode {
@@ -487,7 +520,11 @@ mod tests {
                 match uri.path() {
                     "/logo.svg" => reply("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"/>"),
                     "/page.png" => reply("image/png", "<html><script>alert(1)</script>"),
-                    "/favicon.ico" => reply("image/vnd.microsoft.icon", [&[0u8, 0, 1, 0, 1, 0][..], &[0; 64]].concat()),
+                    "/favicon.ico" => {
+                        let mut ico = std::io::Cursor::new(Vec::new());
+                        image::DynamicImage::new_rgba8(16, 16).write_to(&mut ico, image::ImageFormat::Ico).unwrap();
+                        reply("image/vnd.microsoft.icon", ico.into_inner())
+                    }
                     "/huge.png" => reply("image/png", [&b"\x89PNG"[..], &vec![0u8; 3 << 20]].concat()),
                     _ => {
                         p.fetch_add(1, Ordering::SeqCst);
@@ -504,8 +541,9 @@ mod tests {
         for bad in ["javascript:alert(1)", "file:///etc/passwd", "data:image/png;base64,AAAA"] {
             assert!(fetch_picture(&client, bad).await.is_none(), "{bad}");
         }
+        // The server takes no icon files, so one is made into a PNG.
         let (ct, bytes) = fetch_picture(&client, &format!("http://{at}/favicon.ico")).await.unwrap();
-        assert_eq!((ct, bytes.len()), ("image/x-icon", 70));
+        assert_eq!((ct, picture_type(&bytes)), ("image/png", Some("image/png")));
         // With the real client, a logo can't lead onto this machine.
         private.store(0, Ordering::SeqCst);
         assert!(fetch_picture(&Client::new(), &format!("http://{at}/private.png")).await.is_none());

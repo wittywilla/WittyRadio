@@ -887,7 +887,7 @@
   "navigation": [
     {
       "id": "wittyradio",
-      "label": "Radio",
+      "label": "Radio and podcasts",
       "icon": "radio",
       "type": "page",
       "page": "wittyradio",

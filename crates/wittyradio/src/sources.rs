@@ -331,12 +331,13 @@ fn progress(e: &Episode, m: &Mine) -> f64 {
 }
 
 fn episode_card(p: &Podcast, e: &Episode, m: &Mine, show: bool) -> Row {
+    // The date first: it is what tells a show's episodes apart, and a narrow card cuts the end off.
     let mut bits: Vec<String> = Vec::new();
-    if show {
-        bits.push(p.title.clone());
-    }
     if !e.published.is_empty() {
         bits.push(e.published.clone());
+    }
+    if show {
+        bits.push(p.title.clone());
     }
     let left = if m.position > 0.0 && !m.done { minutes(e.runtime - m.position) } else { String::new() };
     bits.push(if left.is_empty() { minutes(e.runtime) } else { format!("{left} left") });
@@ -712,12 +713,15 @@ impl App {
 
     async fn continue_rows(&self, who: &Who, h: &Hosts, library: &str) -> Vec<Row> {
         let mut out: Vec<(i64, Row)> = Vec::new();
-        for p in self.visible_podcasts(who, h, library).await {
+        let shows = self.visible_podcasts(who, h, library).await;
+        // With one show, its name on every card says nothing.
+        let named = shows.len() > 1;
+        for p in shows {
             let eps: Vec<Episode> = self.newest(p.id).into_iter().take(LOOKED_AT).collect();
             for (e, m) in self.heard(who, h, eps).await {
                 if m.position > 0.0 && !m.done {
                     // It goes on with a press: that is what this row is for.
-                    let r = command(episode_card(&p, &e, &m, true), "episode.play", &episode_id(p.id, &e.hash), "", &[]);
+                    let r = command(episode_card(&p, &e, &m, named), "episode.play", &episode_id(p.id, &e.hash), "", &[]);
                     out.push((m.at, r));
                 }
             }
@@ -737,6 +741,7 @@ impl App {
         all.truncate(ROW_CARDS * 5);
         let of: HashMap<String, usize> = all.iter().map(|(i, e)| (episode_id(shows[*i].id, &e.hash), *i)).collect();
         let mut out = Vec::new();
+        let named = shows.iter().filter(|p| !p.unfollowed).count() > 1;
         let eps: Vec<Episode> = all.into_iter().map(|(_, e)| e).collect();
         for (e, m) in self.heard(who, h, eps).await {
             let show = shows.iter().enumerate().find(|(i, p)| of.get(&episode_id(p.id, &e.hash)) == Some(i));
@@ -744,7 +749,7 @@ impl App {
                 && !m.done
                 && out.len() < ROW_CARDS
             {
-                out.push(episode_card(p, &e, &m, true));
+                out.push(episode_card(p, &e, &m, named));
             }
         }
         out
@@ -783,7 +788,11 @@ impl App {
     async fn station_cards(&self, who: &Who, h: &Hosts, req: &SourceRequest) -> Vec<Row> {
         let list = List::of(req);
         let all = self.listed(who, h, &list).await;
-        let list = list.encode();
+        // Every station is a list too, so previous and next go through it.
+        let list = match list.encode() {
+            e if e.is_empty() => "show=all".to_owned(),
+            e => e,
+        };
         all.iter().map(|(s, m)| station_card(self, s, m, &list)).collect()
     }
 
