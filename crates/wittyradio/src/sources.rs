@@ -15,6 +15,7 @@ use crate::{
     settings::{Settings, Who},
     store::{Episode, Podcast, Station, now},
 };
+use chrono::Datelike;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -330,11 +331,20 @@ fn progress(e: &Episode, m: &Mine) -> f64 {
     if e.runtime > 0.0 && !m.done { (m.position / e.runtime).clamp(0.0, 1.0) } else { 0.0 }
 }
 
+/// A day such as `2025-10-14` as people write it, `14 Oct 2025`, without the year when it is this one.
+fn written(day: &str, this_year: i32) -> String {
+    match chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") {
+        Ok(d) if d.year() == this_year => d.format("%-d %b").to_string(),
+        Ok(d) => d.format("%-d %b %Y").to_string(),
+        Err(_) => day.to_owned(),
+    }
+}
+
 fn episode_card(p: &Podcast, e: &Episode, m: &Mine, show: bool) -> Row {
     // The date first: it is what tells a show's episodes apart, and a narrow card cuts the end off.
     let mut bits: Vec<String> = Vec::new();
     if !e.published.is_empty() {
-        bits.push(e.published.clone());
+        bits.push(written(&e.published, chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).year()));
     }
     if show {
         bits.push(p.title.clone());

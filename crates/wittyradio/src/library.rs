@@ -270,11 +270,8 @@ fn keepable(body: Vec<u8>) -> Option<(&'static str, Vec<u8>)> {
         picture = picture.thumbnail(SIDE, SIDE);
     }
     // A logo with see-through parts stays see-through.
-    let (format, kind) = if picture.color().has_alpha() {
-        (image::ImageFormat::Png, "image/png")
-    } else {
-        (image::ImageFormat::Jpeg, "image/jpeg")
-    };
+    let (format, kind) =
+        if picture.color().has_alpha() { (image::ImageFormat::Png, "image/png") } else { (image::ImageFormat::Jpeg, "image/jpeg") };
     let picture = if picture.color().has_alpha() { picture.to_rgba8().into() } else { image::DynamicImage::from(picture.to_rgb8()) };
     let mut out = std::io::Cursor::new(Vec::new());
     picture.write_to(&mut out, format).ok()?;
