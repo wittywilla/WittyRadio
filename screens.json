@@ -1158,7 +1158,14 @@
             "title": "Shows",
             "cardStyle": "square",
             "empty": "message",
-            "emptyText": "Shows appear here once one is followed."
+            "emptyText": "Shows appear here once one is followed.",
+            "emptyAction": {
+              "label": "Find a show",
+              "to": "/page/wittyradio-find-show",
+              "when": {
+                "admin": true
+              }
+            }
           },
           "source": {
             "type": "wittyradio.podcasts",
@@ -1727,7 +1734,10 @@
                     "op": "wittyradio:feed.import",
                     "upload": {
                       "name": "shows",
-                      "accept": [".opml", ".xml"],
+                      "accept": [
+                        ".opml",
+                        ".xml"
+                      ],
                       "maxMb": 4
                     }
                   }
@@ -1914,7 +1924,11 @@
                     "op": "wittyradio:station.import",
                     "upload": {
                       "name": "playlist",
-                      "accept": [".m3u", ".m3u8", ".pls"],
+                      "accept": [
+                        ".m3u",
+                        ".m3u8",
+                        ".pls"
+                      ],
                       "maxMb": 4
                     }
                   }

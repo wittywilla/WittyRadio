@@ -16,6 +16,7 @@ New since the port:
 - Shows, episodes and stations have their pictures: covers larger than the server keeps are made smaller, and GIF and icon logos are made into PNG.
 - Previous and next go through the stations of the list on the "Radio and podcasts" page too.
 - An episode's card starts with its date, and leaves the show's name out where only one show is in the row.
+- Empty lists of shows offer an administrator **Find a show**.
 - The menu entry is "Radio and podcasts", so it isn't mistaken for a radio library beside it.
 - Podcasts and radio libraries have pages of their own on every app: continue listening, new episodes, favourite and recently played stations, and search with genres, countries and languages.
 - Pages for a show, an episode and a station, with play, start again, played or not, favourite, stations like this one, and why a station is off the air.
