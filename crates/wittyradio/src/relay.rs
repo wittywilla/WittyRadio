@@ -194,9 +194,7 @@ impl Live {
         m.update(format!("{id}\n{abs}").as_bytes());
         nonce.copy_from_slice(&m.finalize().into_bytes()[..12]);
         let aead = Aes256Gcm::new(key.into());
-        let sealed = aead
-            .encrypt((&nonce).into(), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() })
-            .unwrap_or_default();
+        let sealed = aead.encrypt((&nonce).into(), Payload { msg: abs.as_bytes(), aad: id.to_string().as_bytes() }).unwrap_or_default();
         let mut out = nonce.to_vec();
         out.extend(sealed);
         BASE64_URL_SAFE_NO_PAD.encode(out)
@@ -206,7 +204,9 @@ impl Live {
     pub fn unseal(&self, id: i64, sealed: &str) -> Option<String> {
         let raw = BASE64_URL_SAFE_NO_PAD.decode(sealed).ok().filter(|r| r.len() > 12)?;
         let aead = Aes256Gcm::new(self.key().into());
-        let open = aead.decrypt(<&[u8; 12]>::try_from(&raw[..12]).ok()?.into(), Payload { msg: &raw[12..], aad: id.to_string().as_bytes() }).ok()?;
+        let open = aead
+            .decrypt(<&[u8; 12]>::try_from(&raw[..12]).ok()?.into(), Payload { msg: &raw[12..], aad: id.to_string().as_bytes() })
+            .ok()?;
         String::from_utf8(open).ok()
     }
 }
