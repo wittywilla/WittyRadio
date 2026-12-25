@@ -1102,8 +1102,7 @@
           },
           "source": {
             "type": "wittyradio.latest",
-            "library": "$library",
-            "limit": 1
+            "library": "$library"
           }
         },
         {
