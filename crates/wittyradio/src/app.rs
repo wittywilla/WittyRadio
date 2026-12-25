@@ -27,7 +27,7 @@ use std::{
     },
     time::Duration,
 };
-use witty::HostClient;
+use witty::{HostClient, host::LibraryRename};
 
 /// A host sending an episode a byte at a time doesn't hold on for ever.
 pub const MAX_DOWNLOAD_TIME: Duration = Duration::from_secs(6 * 3600);
@@ -86,6 +86,8 @@ pub struct App {
     pub(crate) downloads: Mutex<HashMap<(i64, String), Download>>,
     /// One download at a time: two would fight for the disk and the line.
     turn: tokio::sync::Mutex<()>,
+    /// One library is looked for or made at a time: two commands at once would make two.
+    making: tokio::sync::Mutex<()>,
     import: Mutex<Import>,
     /// Feed addresses typed into the search box, by who typed them, for the form that takes them.
     typed: Mutex<HashMap<String, String>>,
@@ -181,6 +183,7 @@ impl App {
             checking: AtomicBool::new(false),
             downloads: Mutex::default(),
             turn: tokio::sync::Mutex::default(),
+            making: tokio::sync::Mutex::default(),
             import: Mutex::default(),
             typed: Mutex::default(),
         })
@@ -262,17 +265,35 @@ impl App {
         library::sync(host, &self.client, &self.store, library).await
     }
 
-    /// The library a command names, or the first of that kind, made when there is none: a person
-    /// who follows a show needn't first make a library.
+    /// The library a command names, or the first of that kind. When the module knows none, it is the one the
+    /// server has, or a new one: a person who follows a show needn't first make a library.
     pub async fn library_or_make(&self, host: &HostClient, kind: &str, given: &str) -> Res<String> {
         let given = given.trim();
         if !given.is_empty() {
             return self.library_of_kind(given, kind).map(|l| l.id);
         }
-        if let Some(l) = self.store.read(|s| s.libraries.iter().find(|l| l.kind == kind).cloned()) {
-            return Ok(l.id);
+        let first = || self.store.read(|s| s.libraries.iter().find(|l| l.kind == kind).map(|l| l.id.clone()));
+        if let Some(id) = first() {
+            return Ok(id);
         }
-        Ok(self.add_library(host, if kind == PODCASTS { "Podcasts" } else { "Radio" }, kind).await?.id)
+        let _one = self.making.lock().await;
+        if let Some(id) = first() {
+            return Ok(id);
+        }
+        let there: Vec<_> = host.list_libraries().await?.libraries.into_iter().filter(|l| l.kind == kind).collect();
+        // One this module holds and has no note of any more: the server lets only its holder name it.
+        for l in &there {
+            if host.rename_library(&l.id, &LibraryRename { name: l.name.clone() }).await.is_ok() {
+                let lib = Lib { id: l.id.clone(), kind: kind.into(), name: l.name.clone(), read_only: false };
+                self.store.with(|s| s.libraries.push(lib));
+                return Ok(l.id.clone());
+            }
+        }
+        // An empty one an administrator made is filled, whatever it is called: the server gives it to
+        // the module that asks for a library of its name.
+        let usual = if kind == PODCASTS { "Podcasts" } else { "Radio" };
+        let name = there.iter().find(|l| l.item_count == 0 && l.paths.is_empty()).map_or(usual, |l| &l.name);
+        Ok(self.add_library(host, name, kind).await?.id)
     }
 
     fn library_of_kind(&self, id: &str, kind: &str) -> Res<Lib> {

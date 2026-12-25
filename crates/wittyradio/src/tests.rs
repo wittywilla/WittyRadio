@@ -48,6 +48,8 @@ const LIVE: &str = include_str!("../../../tests/fixtures/live.m3u8");
 #[derive(Default)]
 struct World {
     libraries: Vec<host::Library>,
+    /// The libraries this module holds; the others are an administrator's.
+    held: Vec<String>,
     items: Vec<host::Item>,
     pictures: BTreeMap<String, usize>,
     history: Vec<(String, String)>,
@@ -84,13 +86,23 @@ impl HostApi for Fake {
     type Ctx = String;
     async fn create_library(&self, _: String, b: host::LibraryNew) -> Result<host::Library, Problem> {
         let mut w = self.world();
+        // An empty one of this name that nobody holds is given, not doubled, as the server does.
+        let free = |l: &&host::Library| l.name == b.name && l.kind == b.kind && !w.held.contains(&l.id);
+        if let Some(l) = w.libraries.iter().find(free).filter(|l| l.item_count == 0).cloned() {
+            w.held.push(l.id.clone());
+            return Ok(l);
+        }
         w.next += 1;
         let l = host::Library { id: format!("L{}", w.next), name: b.name, kind: b.kind, ..Default::default() };
         w.libraries.push(l.clone());
+        w.held.push(l.id.clone());
         Ok(l)
     }
     async fn rename_library(&self, _: String, id: String, b: host::LibraryRename) -> Result<host::Library, Problem> {
         let mut w = self.world();
+        if !w.held.contains(&id) {
+            return Err(Problem::not_answered("a library of someone else's"));
+        }
         let l = w.libraries.iter_mut().find(|l| l.id == id).ok_or_else(|| Problem::not_answered("none"))?;
         l.name = b.name;
         Ok(l.clone())
@@ -474,6 +486,34 @@ async fn shows(grown: Arc<std::sync::atomic::AtomicBool>) -> SocketAddr {
 
 fn off() -> Arc<std::sync::atomic::AtomicBool> {
     Arc::new(std::sync::atomic::AtomicBool::new(false))
+}
+
+/// DOUBTFUL-PARITY 19: an administrator's empty library is filled, and no second one stands beside it.
+#[tokio::test]
+async fn a_library_that_is_there_is_used_and_none_is_made_beside_it() {
+    let r = setup(&[], quick()).await;
+    let h = &r.admin.module;
+    let count = || r.world.lock().unwrap().libraries.len();
+    let made = |id: &str, name: &str, items: i64| host::Library {
+        id: id.into(),
+        name: name.into(),
+        kind: RADIO.into(),
+        item_count: items,
+        ..Default::default()
+    };
+    r.world.lock().unwrap().libraries.extend([made("full", "Someone's", 3), made("empty", "My stations", 0)]);
+    assert_eq!(r.app.library_or_make(h, RADIO, "").await.unwrap(), "empty");
+    assert_eq!(r.app.library_or_make(h, RADIO, "").await.unwrap(), "empty", "and it is remembered");
+    assert_eq!(count(), 2);
+    // The module's notes are gone, and the library it holds has stations: it is still the one.
+    r.app.forget_library("empty");
+    r.world.lock().unwrap().libraries[1].item_count = 5;
+    assert_eq!(r.app.library_or_make(h, RADIO, "").await.unwrap(), "empty");
+    assert_eq!(count(), 2);
+    // Two at once make one.
+    let (a, b) = tokio::join!(r.app.library_or_make(h, PODCASTS, ""), r.app.library_or_make(h, PODCASTS, ""));
+    assert_eq!(a.unwrap(), b.unwrap());
+    assert_eq!(count(), 3);
 }
 
 async fn podcasts(r: &Rig) -> String {
