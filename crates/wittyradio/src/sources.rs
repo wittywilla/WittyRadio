@@ -290,7 +290,7 @@ pub fn episode_of(id: &str) -> Option<(i64, &str)> {
 }
 
 fn favourite(s: &Station, liked: bool) -> Value {
-    let (label, icon) = if liked { ("Remove from favourites", "close") } else { ("Add to favourites", "heart") };
+    let (label, icon) = if liked { ("Remove from favorites", "close") } else { ("Add to favorites", "heart") };
     button("favourite", label, icon, act("station.favourite", &s.id.to_string(), "", &[("on", json!(!liked))]))
 }
 
@@ -1071,7 +1071,7 @@ impl App {
         out.push(command(trailing(row("play", "Play", "", "play"), ""), "station.play", &sid, "", &list));
         out.push(control(
             "on",
-            "Favourite",
+            "Favorite",
             "",
             "heart",
             json!({ "type": "switch", "value": m.liked, "save": act("station.favourite", &sid, "", &[]) }),

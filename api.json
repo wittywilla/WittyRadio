@@ -583,7 +583,7 @@
             },
             "favourite": {
               "type": "boolean",
-              "description": "The person asking has it as a favourite."
+              "description": "The person asking has it as a favorite."
             },
             "lastPlayed": {
               "type": "integer",

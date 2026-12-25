@@ -469,7 +469,7 @@ pub async fn set_played(host: &HostClient, item: &str, person: &str, done: bool)
 /// Makes an item a favourite of the person the call acts for, or takes that back.
 pub async fn set_favourite(me: &HostClient, item: &str, on: bool) -> Res<()> {
     match me.put_item_reaction(item, &host::ItemReaction { value: i64::from(on) }).await {
-        Err(p) if p.status == 501 => Err(Fail::new(501, "This server can't keep favourites for a module yet.")),
+        Err(p) if p.status == 501 => Err(Fail::new(501, "This server can't keep favorites for a module yet.")),
         r => Ok(r?),
     }
 }

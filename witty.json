@@ -47,11 +47,11 @@
     },
     {
       "capability": "reactions.read",
-      "why": "Shows a person their favourite stations."
+      "why": "Shows a person their favorite stations."
     },
     {
       "capability": "reactions.write",
-      "why": "Makes a station a favourite when a person says so."
+      "why": "Makes a station a favorite when a person says so."
     },
     {
       "capability": "secrets",

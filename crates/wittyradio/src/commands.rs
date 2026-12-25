@@ -398,7 +398,7 @@ pub async fn play_episode(a: &App, h: &Hosts, podcast: i64, hash: &str, restart:
 pub async fn favourite(a: &App, h: &Hosts, id: i64, on: bool) -> Res<Answer> {
     let s = a.station_for(false, &h.me, id).await?;
     library::set_favourite(&h.me, &s.item, on).await?;
-    Ok(done(if on { "Added to your favourites." } else { "Removed from your favourites." }))
+    Ok(done(if on { "Added to your favorites." } else { "Removed from your favorites." }))
 }
 
 /// Marks an episode the person may see as played or not, for them alone.

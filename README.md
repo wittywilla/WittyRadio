@@ -4,6 +4,6 @@ A module for WittyMediaServer that brings podcasts and internet radio into the s
 
 The Rust version, for WittyMediaServer 0.10, is in the making and is untested.
 
-## Licence
+## License
 
 GNU Affero General Public License, version 3 or later. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

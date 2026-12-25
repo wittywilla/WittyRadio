@@ -134,7 +134,7 @@
     {
       "type": "wittyradio.stations",
       "label": "Stations",
-      "description": "The stations this profile can see: all of them (those off the air last), its favourites, the ones it played last, or those like one. With filterable they follow the page's search, genre and tag (country:<name>, language:<name>).",
+      "description": "The stations this profile can see: all of them (those off the air last), its favorites, the ones it played last, or those like one. With filterable they follow the page's search, genre and tag (country:<name>, language:<name>).",
       "icon": "radio",
       "yields": [
         "channel"
@@ -161,7 +161,7 @@
             },
             {
               "value": "favourites",
-              "label": "Favourites"
+              "label": "Favorites"
             },
             {
               "value": "recent",
@@ -189,7 +189,7 @@
     {
       "type": "wittyradio.station",
       "label": "A station",
-      "description": "One station: what it plays now, how it is doing, favourite, its web page, and for an administrator Check, Look up and Remove.",
+      "description": "One station: what it plays now, how it is doing, favorite, its web page, and for an administrator Check, Look up and Remove.",
       "icon": "radio",
       "yields": [
         "view"
@@ -764,18 +764,18 @@
     },
     {
       "op": "wittyradio:station.favourite",
-      "label": "Favourite",
-      "description": "Makes a station (item) a favourite of the person asking, or not (params.value from a switch, or params.on).",
+      "label": "Favorite",
+      "description": "Makes a station (item) a favorite of the person asking, or not (params.value from a switch, or params.on).",
       "params": [
         {
           "name": "value",
           "type": "bool",
-          "label": "Favourite"
+          "label": "Favorite"
         },
         {
           "name": "on",
           "type": "bool",
-          "label": "Favourite"
+          "label": "Favorite"
         }
       ]
     },
@@ -925,7 +925,7 @@
       "title": "Radio and podcasts",
       "icon": "radio",
       "scope": "wittyradio",
-      "description": "Podcasts and stations on every app: what this profile is part-way through, what is new, its favourites, and every show and station it can see. For an administrator, how to follow a show, add stations and manage the libraries.",
+      "description": "Podcasts and stations on every app: what this profile is part-way through, what is new, its favorites, and every show and station it can see. For an administrator, how to follow a show, add stations and manage the libraries.",
       "sections": [
         {
           "id": "continue",
@@ -955,7 +955,7 @@
           "id": "favourites",
           "component": "Shelf",
           "props": {
-            "title": "Favourite stations",
+            "title": "Favorite stations",
             "cardStyle": "channel",
             "seeAll": "never"
           },
@@ -1187,7 +1187,7 @@
       "title": "{library}",
       "icon": "radio",
       "scope": "wittyradio",
-      "description": "A radio library on every app: this profile's favourites, what it played last, and every station, with search and filters by genre, country and language. Stations off the air come last.",
+      "description": "A radio library on every app: this profile's favorites, what it played last, and every station, with search and filters by genre, country and language. Stations off the air come last.",
       "match": {
         "libraryKind": "radio"
       },
@@ -1216,7 +1216,7 @@
           "id": "favourites",
           "component": "Shelf",
           "props": {
-            "title": "Favourites",
+            "title": "Favorites",
             "cardStyle": "channel",
             "seeAll": "never"
           },
@@ -1549,7 +1549,7 @@
       "title": "{name}",
       "icon": "radio",
       "scope": "wittyradio",
-      "description": "One station on every app: play it, make it a favourite, what it plays now, how it is doing, stations like it, and for an administrator Check, Look up and Remove. Opened at /radio/<its number>?name=<its name>.",
+      "description": "One station on every app: play it, make it a favorite, what it plays now, how it is doing, stations like it, and for an administrator Check, Look up and Remove. Opened at /radio/<its number>?name=<its name>.",
       "sections": [
         {
           "id": "about",

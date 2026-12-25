@@ -19,8 +19,8 @@ New since the port:
 - Empty lists of shows offer an administrator **Find a show**.
 - The first show or station goes into the library that is there, an empty one with a name of its own too: no second one is made beside it.
 - The menu entry is "Radio and podcasts", so it isn't mistaken for a radio library beside it.
-- Podcasts and radio libraries have pages of their own on every app: continue listening, new episodes, favourite and recently played stations, and search with genres, countries and languages.
-- Pages for a show, an episode and a station, with play, start again, played or not, favourite, stations like this one, and why a station is off the air.
+- Podcasts and radio libraries have pages of their own on every app: continue listening, new episodes, favorite and recently played stations, and search with genres, countries and languages.
+- Pages for a show, an episode and a station, with play, start again, played or not, favorite, stations like this one, and why a station is off the air.
 - Find a show by name, by its feed's address, or bring them from another podcast app as an OPML file; save the list as one.
 - Downloaded episodes go into the library's folder. A show can download its newest episodes by itself and remove the older ones, and a download can be removed.
 - Add stations by searching the free directory by genre, country and language, 30 at a time, and from a playlist file.
