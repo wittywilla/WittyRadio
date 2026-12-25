@@ -1094,29 +1094,16 @@
           }
         },
         {
-          "id": "continue",
-          "component": "Shelf",
+          "id": "newest",
+          "component": "Hero",
           "props": {
-            "title": "Continue listening",
-            "cardStyle": "square",
-            "seeAll": "never"
-          },
-          "source": {
-            "type": "wittyradio.continue",
-            "library": "$library"
-          }
-        },
-        {
-          "id": "latest",
-          "component": "Shelf",
-          "props": {
-            "title": "New episodes",
-            "cardStyle": "square",
-            "seeAll": "never"
+            "style": "continue",
+            "title": "Newest episode"
           },
           "source": {
             "type": "wittyradio.latest",
-            "library": "$library"
+            "library": "$library",
+            "limit": 1
           }
         },
         {
@@ -1150,6 +1137,32 @@
               }
             }
           ]
+        },
+        {
+          "id": "continue",
+          "component": "Shelf",
+          "props": {
+            "title": "Continue listening",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.continue",
+            "library": "$library"
+          }
+        },
+        {
+          "id": "latest",
+          "component": "Shelf",
+          "props": {
+            "title": "New episodes",
+            "cardStyle": "square",
+            "seeAll": "never"
+          },
+          "source": {
+            "type": "wittyradio.latest",
+            "library": "$library"
+          }
         },
         {
           "id": "shows",

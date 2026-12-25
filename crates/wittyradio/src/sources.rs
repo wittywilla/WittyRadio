@@ -331,11 +331,11 @@ fn progress(e: &Episode, m: &Mine) -> f64 {
     if e.runtime > 0.0 && !m.done { (m.position / e.runtime).clamp(0.0, 1.0) } else { 0.0 }
 }
 
-/// A day such as `2025-10-14` as people write it, `14 Oct 2025`, without the year when it is this one.
+/// A day such as `2025-10-14` as people write it, `Oct 14, 2025`, without the year when it is this one.
 fn written(day: &str, this_year: i32) -> String {
     match chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d") {
-        Ok(d) if d.year() == this_year => d.format("%-d %b").to_string(),
-        Ok(d) => d.format("%-d %b %Y").to_string(),
+        Ok(d) if d.year() == this_year => d.format("%b %-d").to_string(),
+        Ok(d) => d.format("%b %-d, %Y").to_string(),
         Err(_) => day.to_owned(),
     }
 }

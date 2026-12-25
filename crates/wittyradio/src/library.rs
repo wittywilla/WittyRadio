@@ -34,7 +34,7 @@ pub const STATION: &str = "radio";
 /// The most items a held library may have.
 const MOST_ITEMS: usize = 20_000;
 /// The most pictures fetched in one go: more come in the next.
-const MOST_PICTURES: usize = 25;
+const MOST_PICTURES: usize = 60;
 /// The biggest picture the server keeps.
 const MAX_PICTURE: usize = 2 << 20;
 /// The biggest picture read from outside: a show's cover is often far larger than what is kept.
@@ -283,9 +283,15 @@ fn keepable(body: Vec<u8>) -> Option<(&'static str, Vec<u8>)> {
 /// next. Pictures already given are left alone.
 pub async fn pictures(host: &HostClient, client: &Client, store: &Store, library: &str) {
     let mut wanted: Vec<(String, String, bool, i64, String)> = Vec::new();
+    // A show's own picture, for an episode whose own can't be had.
+    let mut covers: HashMap<i64, String> = HashMap::new();
     store.read(|s| {
         for p in s.podcasts.iter().filter(|p| p.library == library) {
-            for e in store.episodes(p.id) {
+            covers.insert(p.id, p.image.clone());
+            // The newest first: they are what people see.
+            let mut eps = store.episodes(p.id);
+            eps.sort_by(|a, b| b.published.cmp(&a.published));
+            for e in eps {
                 let url = if e.image.is_empty() { p.image.clone() } else { e.image.clone() };
                 if !url.is_empty() && !e.item.is_empty() && e.art != url {
                     wanted.push((e.item.clone(), url, true, p.id, e.hash.clone()));
@@ -309,8 +315,18 @@ pub async fn pictures(host: &HostClient, client: &Client, store: &Store, library
             let got = fetch_picture(client, &url).await;
             seen.insert(url.clone(), got);
         }
-        let Some(Some((ct, data))) = seen.get(&url) else { continue };
-        if let Err(e) = host.put_item_picture(&item, "poster", ct, data.clone()).await {
+        let mut found = seen.get(&url).cloned().flatten();
+        if found.is_none()
+            && let Some(cover) = covers.get(&id).filter(|c| episode && !c.is_empty() && **c != url)
+        {
+            if !seen.contains_key(cover) {
+                let got = fetch_picture(client, cover).await;
+                seen.insert(cover.clone(), got);
+            }
+            found = seen.get(cover).cloned().flatten();
+        }
+        let Some((ct, data)) = found else { continue };
+        if let Err(e) = host.put_item_picture(&item, "poster", ct, data).await {
             eprintln!("wittyradio: a picture couldn't be kept: {}", e.title);
             continue;
         }
