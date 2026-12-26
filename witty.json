@@ -10,7 +10,7 @@
   "statusNote": "Early alpha: moved from Go to Rust for 0.10.0, so expect rough edges. Podcasts and stations are libraries of the server.",
   "api": "7",
   "server": ">=0.10.0-alpha",
-  "summary": "Podcasts and internet radio, as libraries of your server.",
+  "summary": "Follow podcasts and play internet radio stations",
   "description": "docs/description.md",
   "icon": "icon.svg",
   "categories": [
@@ -19,43 +19,43 @@
   "permissions": [
     {
       "capability": "network.internet",
-      "why": "Reads followed feeds, downloads episodes, asks the free station directory and relays stations. Only the internet, never this computer or the home network."
+      "why": "To follow shows, download episodes, search the station directory and play stations. Only the internet, never your home network."
     },
     {
       "capability": "data",
-      "why": "Keeps the shows followed, the stations and how they are doing, and an episode while it is being downloaded."
+      "why": "To keep the shows you follow, the stations and how they're doing."
     },
     {
       "capability": "library.read",
-      "why": "Sees which episodes and stations a person may see, so a show or a station with nothing for them stays hidden."
+      "why": "To show each person only the shows and stations they may see."
     },
     {
       "capability": "library.write",
-      "why": "Keeps a library of episodes for the shows followed and a library of stations, with their pictures."
+      "why": "To keep your shows' episodes and your stations in libraries, with their pictures."
     },
     {
       "capability": "library.files.write",
-      "why": "Puts downloaded episodes in the podcasts library's folder, and takes them away again when they aren't kept."
+      "why": "To save downloaded episodes in the podcast library's folder, and remove those no longer kept."
     },
     {
       "capability": "history.write",
-      "why": "Notes when a person plays a station or an episode, and when they mark an episode played."
+      "why": "To remember what you played and mark episodes as played."
     },
     {
       "capability": "history.read",
-      "why": "Shows a person what they last played and how far they got, and nobody else's."
+      "why": "To show you what you played last and how far you got, and nobody else's."
     },
     {
       "capability": "reactions.read",
-      "why": "Shows a person their favorite stations."
+      "why": "To show you your favorite stations."
     },
     {
       "capability": "reactions.write",
-      "why": "Makes a station a favorite when a person says so."
+      "why": "To make a station a favorite when you say so."
     },
     {
       "capability": "secrets",
-      "why": "Reads the key and secret an administrator gave the open podcast index."
+      "why": "To search the open podcast index with the key an administrator gave."
     }
   ],
   "processes": {
