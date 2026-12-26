@@ -985,7 +985,7 @@
             "cardStyle": "square",
             "empty": "message",
             "emptyText": "No podcasts yet",
-            "emptyHint": "An administrator follows shows. Their episodes appear here.",
+            "emptyHint": "Shows an administrator follows appear here, with their new episodes.",
             "emptyAction": {
               "label": "Find a show",
               "to": "/page/wittyradio-find-show",
@@ -1017,6 +1017,9 @@
                 "title": "Find a show",
                 "subtitle": "By name, by its feed's address, or from another app.",
                 "to": "/page/wittyradio-find-show"
+              },
+              "when": {
+                "hasLibrary": "podcasts"
               }
             },
             {
@@ -1027,6 +1030,9 @@
                 "title": "Add stations",
                 "subtitle": "From the free directory, by address, or from a playlist.",
                 "to": "/page/wittyradio-add"
+              },
+              "when": {
+                "hasLibrary": "radio"
               }
             },
             {
@@ -1035,7 +1041,7 @@
               "props": {
                 "icon": "folder",
                 "title": "Libraries",
-                "subtitle": "Make a library, make one read-only, or check its stations.",
+                "subtitle": "Add a library, turn its downloads off, or check its stations.",
                 "to": "/page/wittyradio-libraries"
               }
             }
@@ -1049,7 +1055,7 @@
             "cardStyle": "channel",
             "empty": "message",
             "emptyText": "No stations yet",
-            "emptyHint": "An administrator adds stations. They appear here.",
+            "emptyHint": "Radio stations an administrator adds appear here.",
             "emptyAction": {
               "label": "Add stations",
               "to": "/page/wittyradio-add",
@@ -1164,20 +1170,20 @@
           }
         },
         {
+          "id": "when-new",
+          "component": "Text",
+          "props": {
+            "role": "caption",
+            "text": "New episodes are looked for every two hours."
+          }
+        },
+        {
           "id": "shows",
           "component": "Grid",
           "props": {
             "title": "Shows",
             "cardStyle": "square",
-            "empty": "message",
-            "emptyText": "Shows appear here once one is followed.",
-            "emptyAction": {
-              "label": "Find a show",
-              "to": "/page/wittyradio-find-show",
-              "when": {
-                "admin": true
-              }
-            }
+            "empty": "hide"
           },
           "source": {
             "type": "wittyradio.podcasts",
@@ -1335,14 +1341,7 @@
           "props": {
             "title": "All stations",
             "cardStyle": "channel",
-            "empty": "message",
-            "emptyText": "No stations to show",
-            "emptyHint": "If you searched or chose a filter, clear it to see every station.",
-            "emptyAction": {
-              "label": "Show every station",
-              "op": "wittyradio:library.open",
-              "item": "$library"
-            }
+            "empty": "hide"
           },
           "source": {
             "type": "wittyradio.stations",
@@ -1657,7 +1656,7 @@
                   "id": "search-form",
                   "component": "Form",
                   "props": {
-                    "title": "Search",
+                    "title": "Find a show by name",
                     "op": "wittyradio:podcast.search",
                     "submitLabel": "Search"
                   },
@@ -1680,9 +1679,9 @@
                   "component": "List",
                   "props": {
                     "focusable": true,
-                    "title": "Found",
+                    "title": "Results",
                     "empty": "message",
-                    "emptyText": "Nothing found yet. Type a name and search."
+                    "emptyText": "The shows you search for appear here."
                   },
                   "source": {
                     "type": "wittyradio.podcastSearch",
@@ -1703,7 +1702,7 @@
                   "id": "address-form",
                   "component": "Form",
                   "props": {
-                    "title": "A show",
+                    "title": "Follow a show by its address",
                     "op": "wittyradio:feed.subscribe",
                     "submitLabel": "Follow"
                   },
@@ -1875,9 +1874,9 @@
                   "component": "List",
                   "props": {
                     "focusable": true,
-                    "title": "Found",
+                    "title": "Results",
                     "empty": "message",
-                    "emptyText": "No stations to show. Type a name, or choose a genre, a country or a language, and search."
+                    "emptyText": "Type a name, or choose a genre, a country or a language, and search. The stations found appear here."
                   },
                   "source": {
                     "type": "wittyradio.directory",
@@ -1900,7 +1899,7 @@
                   "id": "address-form",
                   "component": "Form",
                   "props": {
-                    "title": "A station",
+                    "title": "Add one station by its address",
                     "op": "wittyradio:station.add",
                     "submitLabel": "Add"
                   },
@@ -2003,7 +2002,7 @@
     {
       "id": "wittyradio-libraries",
       "kind": "custom",
-      "title": "Libraries",
+      "title": "Radio and podcast libraries",
       "icon": "folder",
       "scope": "wittyradio",
       "description": "For an administrator: the libraries of shows and of stations, and a form to make one.",
@@ -2013,7 +2012,7 @@
           "component": "List",
           "props": {
             "focusable": true,
-            "title": "Libraries",
+            "title": "",
             "empty": "message",
             "emptyText": "No libraries yet. One is made when you follow a show or add a station."
           },
@@ -2028,9 +2027,9 @@
           "id": "form",
           "component": "Form",
           "props": {
-            "title": "A library",
+            "title": "New library",
             "op": "wittyradio:library.add",
-            "submitLabel": "Make"
+            "submitLabel": "Add library"
           },
           "when": {
             "admin": true

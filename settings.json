@@ -6,30 +6,34 @@
     "radioDirectory": {
       "type": "boolean",
       "title": "Station directory",
-      "description": "Search the free station directory, add stations from it, and keep their details up to date (every 7 days). Nothing but a station's directory id or a plain stream address is sent.",
-      "default": true
+      "description": "On: administrators can search the free station directory and add stations from it, and those stations' details are brought up to date every 7 days. A lookup sends only a station's number in the directory or its plain address. Off: the directory is never asked.",
+      "default": true,
+      "x-witty-group": "Stations"
     },
     "radioChecks": {
       "type": "boolean",
       "title": "Check stations",
-      "description": "Now and then try each station's stream and say whether it is on air. Off, a station is only tried when someone plays it or an administrator checks it.",
-      "default": false
+      "description": "On: every station is tried now and then, so the list says which ones are on the air. Off: a station is tried only when someone plays it or an administrator checks it.",
+      "default": false,
+      "x-witty-group": "Stations"
     },
     "podcastIndexKey": {
       "type": "string",
-      "title": "Open podcast index: key",
-      "description": "With a key and a secret, a search for a show asks the open podcast index as well as the podcast directory. Empty: only the directory.",
+      "title": "Second podcast search: key",
+      "description": "Optional. With a key and a secret from the open podcast index, a search for a show looks there as well. Without them, only the podcast directory is searched.",
       "x-witty-secret": true,
       "writeOnly": true,
-      "maxLength": 200
+      "maxLength": 200,
+      "x-witty-group": "Podcasts"
     },
     "podcastIndexSecret": {
       "type": "string",
-      "title": "Open podcast index: secret",
-      "description": "The secret that goes with the key.",
+      "title": "Second podcast search: secret",
+      "description": "It comes with the key.",
       "x-witty-secret": true,
       "writeOnly": true,
-      "maxLength": 200
+      "maxLength": 200,
+      "x-witty-group": "Podcasts"
     }
   }
 }

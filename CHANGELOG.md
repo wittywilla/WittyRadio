@@ -13,6 +13,7 @@ Everything the 0.9 version did is kept: feeds read every two hours, episodes dow
 
 New since the port:
 
+- The pages say each thing once: with nothing added yet there is one way to start for shows and one for stations, and a search that finds nothing says so.
 - Shows, episodes and stations have their pictures: covers larger than the server keeps are made smaller, and GIF and icon logos are made into PNG.
 - Previous and next go through the stations of the list on the "Radio and podcasts" page too.
 - An episode's card starts with its date, and leaves the show's name out where only one show is in the row.

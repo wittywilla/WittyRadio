@@ -266,7 +266,7 @@ pub fn status_label(status: &str) -> &'static str {
         "ok" => "On air",
         "trouble" => "Having trouble",
         "dead" => "Off air",
-        _ => "Unknown",
+        _ => "Not checked yet",
     }
 }
 
@@ -644,7 +644,7 @@ impl App {
             ),
             SEARCH_FORM => self.search_form(set, req).await?,
             LIBRARY_FORM => vec![
-                field("name", "Name", "What to call it.", "folder", "", 80),
+                field("name", "Name", "", "folder", "", 80),
                 select(
                     "kind",
                     "Kind",
@@ -656,8 +656,8 @@ impl App {
             ],
             SHOW_SEARCH_FORM => vec![control(
                 "q",
-                "Search",
-                "Words in a show's name, or the web address of its feed.",
+                "Name",
+                "Words in the show's name, or the web address of its feed.",
                 "search",
                 json!({ "type": "field", "input": "search", "value": param(req, "q"), "maxLength": 2000, "required": true }),
             )],
@@ -878,17 +878,13 @@ impl App {
         let kind = self.store.read(|s| s.library(&library).map(|l| l.kind.clone())).unwrap_or_default();
         if kind == library::PODCASTS {
             if self.visible_podcasts(who, h, &library).await.is_empty() {
-                out.push(if who.admin {
-                    let r = row(
-                        "empty",
-                        "No podcasts yet",
-                        "Search for a show, type its feed's address, or bring your shows from another app.",
-                        "podcast",
-                    );
-                    with(trailing(r, "Find a show"), "route", format!("/page/{PAGE_FIND_SHOW}"))
+                // The page's own Find a show button is right below it.
+                let how = if who.admin {
+                    "Find a show by its name or its feed's address, or bring your shows from another app."
                 } else {
-                    row("empty", "No podcasts yet", "An administrator can follow shows. Their episodes appear here.", "podcast")
-                });
+                    "Shows an administrator follows appear here, with their new episodes."
+                };
+                out.push(row("empty", "No podcasts yet", how, "podcast"));
             }
             return out;
         }
@@ -901,17 +897,13 @@ impl App {
             out.push(row("checking", "Checking the stations", "Each is tried in turn. How they are shows as they answer.", "clock"));
         }
         if all.is_empty() {
-            out.push(if who.admin {
-                let r = row(
-                    "empty",
-                    "No stations yet",
-                    "Search the free station directory, type a stream's address, or bring a playlist.",
-                    "radio",
-                );
-                with(trailing(r, "Add stations"), "route", format!("/page/{PAGE_ADD}"))
+            // The page's own Add stations button is right below it.
+            let how = if who.admin {
+                "Search the free station directory, type a stream's address, or bring a playlist."
             } else {
-                row("empty", "No stations yet", "An administrator can add stations. They appear here.", "radio")
-            });
+                "Radio stations an administrator adds appear here."
+            };
+            out.push(row("empty", "No stations yet", how, "radio"));
             return out;
         }
         if narrow.any() && !all.iter().any(|(s, _)| narrow.takes(s)) {
@@ -1048,7 +1040,7 @@ impl App {
             Ok(id) => self.visible_stations(who, h, "").await.into_iter().find(|(s, _)| s.id == id),
             Err(_) => None,
         };
-        let Some((s, m)) = found else {
+        let Some((s, _)) = found else {
             let r = row("gone", "This station can't be found", "It may have been removed.", "info");
             return vec![with(trailing(r, "Go home"), "route", "/")];
         };
@@ -1067,15 +1059,7 @@ impl App {
             "trouble" => row("status", "This station is having trouble", format!("{} {last}", st.reason).trim(), "warning"),
             _ => trailing(row("status", "Status", &last, "info"), status_label(st.status)),
         });
-        let list = [("list", json!(List::library(&s.library).encode()))];
-        out.push(command(trailing(row("play", "Play", "", "play"), ""), "station.play", &sid, "", &list));
-        out.push(control(
-            "on",
-            "Favorite",
-            "",
-            "heart",
-            json!({ "type": "switch", "value": m.liked, "save": act("station.favourite", &sid, "", &[]) }),
-        ));
+        // Play and the heart are the card's own buttons above this list.
         let site = crate::directory::clean_homepage(&s.homepage);
         if !site.is_empty() {
             out.push(with(row("site", "Website", "", "globe"), "action", json!({ "type": "external", "url": site })));
@@ -1119,6 +1103,9 @@ impl App {
         }
         let keys = keys.as_ref().map(|(k, s)| (k.as_str(), s.as_str()));
         let found = self.find_shows(&words, keys).await.map_err(|e| said("The podcast directory can't be searched now", &e))?;
+        if found.is_empty() {
+            return Ok(vec![row("none", "No shows found", "Try fewer words, or type the web address of the show's feed.", "search")]);
+        }
         Ok(found
             .into_iter()
             .map(|(h, on)| {
@@ -1162,6 +1149,10 @@ impl App {
             .await
             .map_err(|e| said("The station directory can't be searched now", &e))?;
         let n = found.len();
+        if n == 0 && at == 0 {
+            let r = row("none", "No stations found", "Try fewer words, or set the genre, country and language to Any.", "search");
+            return Ok(page(req, vec![r]));
+        }
         // Entries that can't be used are left out of a page, so a short one isn't always the last.
         let more = n >= DIRECTORY_PAGE / 2;
         Ok(SourceAnswer {
@@ -1181,7 +1172,7 @@ impl App {
 
     async fn search_form(&self, set: &Settings, req: &SourceRequest) -> Res<Vec<Row>> {
         let words = json!({ "type": "field", "input": "search", "value": param(req, "q"), "maxLength": 100 });
-        let mut out = vec![control("q", "Search", "Words in a station's name.", "search", words)];
+        let mut out = vec![control("q", "Name", "Words in the station's name.", "search", words)];
         // Without the lists it can still be searched by name.
         let Ok(f) = self.directory_browse(set).await else { return Ok(out) };
         let (country, language) = place(req);
@@ -1217,8 +1208,8 @@ impl App {
                     let keeps = shows.then(|| {
                         control(
                             &format!("readonly-{}", l.id),
-                            &format!("{} is read-only", l.name),
-                            "It keeps no downloaded episodes.",
+                            &format!("Keep no downloads in {}", l.name),
+                            "Its episodes play from each show's own server.",
                             "download",
                             json!({ "type": "switch", "value": l.read_only, "save": act("library.readonly", &l.id, "", &[]) }),
                         )

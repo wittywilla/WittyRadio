@@ -747,6 +747,17 @@ async fn podcast_search_is_for_administrators_and_offers_follow() {
     assert_eq!(new["action"]["params"]["url"], "https://new.example/feed");
 }
 
+#[tokio::test]
+async fn a_search_that_finds_nothing_says_so_and_one_not_made_yet_says_nothing() {
+    let directory = serve(Router::new().fallback(|| async { audio(br#"{"results": []}"#, "application/json") })).await;
+    let here: &'static str = Box::leak(format!("http://{directory}/search").into_boxed_str());
+    let tuning = Tuning { search: crate::podcast_search::Where { directory: here, index: "http://unused.example/" }, ..quick() };
+    let r = setup(&[directory], tuning).await;
+    assert!(r.app.podcast_search_rows(&admin(), None, &asked_q("")).await.unwrap().is_empty());
+    let rows = r.app.podcast_search_rows(&admin(), None, &asked_q("nothing at all")).await.unwrap();
+    assert_eq!((rows.len(), rows[0]["title"].clone(), rows[0].get("action")), (1, json!("No shows found"), None));
+}
+
 fn asked_q(q: &str) -> SourceRequest {
     asked(&[("q", json!(q))])
 }
